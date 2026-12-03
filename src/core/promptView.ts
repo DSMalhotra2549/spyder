@@ -67,7 +67,19 @@ export interface ReflectVM {
   improves: string[];
 }
 
-export type PromptVM = AccountVM | ReminderVM | ReflectVM;
+/** P106: after a gap of 4 h or more, when the user slept and how well. */
+export interface SleepVM {
+  view: 'sleep';
+  heading: string;
+  title: string;
+  id: string;
+  /** When the computer went off and came back on: the card's starting bedtime and wake time. */
+  offStartMs: number;
+  offEndMs: number;
+  body: string;
+}
+
+export type PromptVM = AccountVM | ReminderVM | ReflectVM | SleepVM;
 
 /** P95: the hint on a block filled over time Spyder was asleep or off. */
 export const GAP_HINT = 'Computer asleep or off · a break until answered';
@@ -111,6 +123,18 @@ export function reminderView(lengthSec: number, improves: ImprovesVM | null = nu
     body: `Press Start to begin ${fmtDuration(lengthSec)} blocks.`,
     lengthSec,
     improves,
+  };
+}
+
+export function sleepView(id: string, offStartMs: number, offEndMs: number): SleepVM {
+  return {
+    view: 'sleep',
+    heading: 'Sleep',
+    title: 'How did you sleep?',
+    id,
+    offStartMs,
+    offEndMs,
+    body: `Computer off ${fmtTime(offStartMs)}–${fmtTime(offEndMs)}`,
   };
 }
 

@@ -1,5 +1,6 @@
 // Report and review view models (plan §11 getDay / getReview, P24).
 import type { DaySummary } from './aggregate';
+import type { DaySleep } from './sleep';
 
 export interface DayVM {
   date: string;
@@ -7,6 +8,8 @@ export interface DayVM {
   nowMs: number;
   summary: DaySummary;
   streak: number;
+  /** P106: the night that ended this day, once answered. */
+  sleep: DaySleep | null;
 }
 
 export interface ReviewItem {

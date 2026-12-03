@@ -287,15 +287,27 @@ test('8. bar: sharp corners, dashboard button, inert cells, minimize, drag handl
   await expect(s.widget.getByTestId('timer')).toHaveText('04:32');
   await shot(s.widget, 'widget-bar-running');
 
-  // Everything drags except the two buttons; the cells are not click targets (P49).
+  // P107: only the ⋮⋮ handle drags, so the cells can let clicks through; the cells are not click targets (P49).
   const region = (el: Element) => getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region');
-  expect(await bar.evaluate(region)).toBe('drag');
-  for (const id of ['pill-body', 'bar-productive', 'bar-day']) expect(await s.widget.getByTestId(id).evaluate(region)).not.toBe('no-drag');
+  expect(await bar.evaluate(region)).not.toBe('drag');
+  for (const id of ['pill-body', 'bar-productive', 'bar-day']) expect(await s.widget.getByTestId(id).evaluate(region)).not.toBe('drag');
   const dash = s.widget.getByRole('button', { name: 'Open dashboard' });
   const mini = s.widget.getByRole('button', { name: 'Minimize' });
   expect(await dash.evaluate(region)).toBe('no-drag');
   expect(await mini.evaluate(region)).toBe('no-drag');
   await expect(s.widget.getByTestId('drag-handle')).toBeVisible();
+  expect(await s.widget.getByTestId('drag-handle').evaluate(region)).toBe('drag');
+
+  // P107: hovering the cells fades them and lets clicks through to the window behind; the buttons stay solid.
+  await s.widget.getByTestId('bar-productive').hover();
+  await expect(bar).toHaveAttribute('data-faded', 'true');
+  await expect.poll(async () => (await s!.debug.state()).widgetClickThrough).toBe(true);
+  await expect.poll(() => s!.widget.getByTestId('bar-info').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.15');
+  expect(await mini.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+  await shot(s.widget, 'widget-bar-faded');
+  await mini.hover();
+  await expect(bar).not.toHaveAttribute('data-faded');
+  await expect.poll(async () => (await s!.debug.state()).widgetClickThrough).toBe(false);
   expect((await dash.boundingBox())!.x).toBeLessThan((await s.widget.getByTestId('pill-body').boundingBox())!.x);
 
   // Clicking a cell does nothing; the dashboard button opens Today.

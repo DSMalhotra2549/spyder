@@ -1,6 +1,7 @@
 // Shared controls (design/DESIGN.md §2–3).
 import clsx from 'clsx';
-import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { joinTasks, splitTasks } from '../../core/tasks';
 import { EFFICIENCIES, type Efficiency } from '../../core/types';
 
 type Variant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
@@ -73,20 +74,86 @@ export function EfficiencyPicker({
 export const inputCls =
   'no-drag h-8 rounded-control border border-border bg-surface px-2.5 text-[13px] text-text outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20';
 
-/** A block's free-text answer, with earlier answers as autocomplete (P60). */
-export function AnswerInput({
-  value,
-  onChange,
-  onEnter,
-  placeholder = 'What did you do?',
-  autoFocus,
-}: {
+type AnswerProps = {
   value: string;
   onChange: (v: string) => void;
   onEnter?: () => void;
   placeholder?: string;
   autoFocus?: boolean;
-}) {
+};
+
+const toLines = (v: string) => {
+  const t = splitTasks(v);
+  return t.length > 1 ? t : [v];
+};
+
+/**
+ * A block's free-text answer (P60). P105: `+` adds another task on its own line, `×` (or Backspace on an empty line)
+ * removes one; the value is the tasks joined by ` + `, so callers still deal in one answer.
+ */
+export function AnswerInput({ value, onChange, onEnter, placeholder = 'What did you do?', autoFocus }: AnswerProps) {
+  const [lines, setLines] = useState(() => toLines(value));
+  const [focus, setFocus] = useState<number | null>(null);
+  const [seen, setSeen] = useState(value);
+  const joined = (ls: string[]) => (ls.length > 1 ? joinTasks(ls) : ls[0]);
+  // Follow a value set from outside (a suggestion, Same as last, a reset after saving).
+  if (value !== seen) {
+    setSeen(value);
+    if (value !== joined(lines)) setLines(toLines(value));
+  }
+  const emit = (ls: string[], f: number | null = null) => {
+    setLines(ls);
+    setFocus(f);
+    setSeen(joined(ls));
+    onChange(joined(ls));
+  };
+  const btn = 'no-drag flex h-8 w-8 shrink-0 items-center justify-center rounded-control border border-border text-[15px] text-muted outline-none hover:border-border-strong hover:text-text';
+  return (
+    <div className="flex flex-col gap-1.5">
+      {lines.map((l, i) => (
+        <div key={i} className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <TaskInput
+              value={l}
+              onChange={(v) => emit(lines.map((x, j) => (j === i ? v : x)), i)}
+              onEnter={onEnter}
+              onBackspaceEmpty={lines.length > 1 ? () => emit(lines.filter((_, j) => j !== i), Math.max(0, i - 1)) : undefined}
+              placeholder={i === 0 ? placeholder : 'Another task'}
+              label={i === 0 ? 'Answer' : `Task ${i + 1}`}
+              autoFocus={i === 0 && autoFocus}
+              focused={focus === i}
+            />
+          </div>
+          {i === lines.length - 1 ? (
+            <button type="button" data-testid="task-add" title="Add another task" aria-label="Add another task" className={btn} onClick={() => emit([...lines, ''], lines.length)}>
+              +
+            </button>
+          ) : (
+            <button type="button" data-testid="task-remove" title="Remove this task" aria-label="Remove this task" className={btn} onClick={() => emit(lines.filter((_, j) => j !== i))}>
+              ×
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One task's line, with earlier answers as autocomplete (P60). */
+function TaskInput({
+  value,
+  onChange,
+  onEnter,
+  onBackspaceEmpty,
+  placeholder,
+  label,
+  autoFocus,
+  focused,
+}: Omit<AnswerProps, 'placeholder'> & { placeholder: string; label: string; onBackspaceEmpty?: () => void; focused: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focused) ref.current?.focus();
+  }, [focused]);
   const [items, setItems] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
@@ -103,10 +170,11 @@ export function AnswerInput({
     <div className="relative">
       <input
         className={clsx(inputCls, 'w-full')}
+        ref={ref}
         value={value}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        aria-label="Answer"
+        aria-label={label}
         onChange={(e) => {
           onChange(e.target.value);
           suggest(e.target.value);
@@ -129,6 +197,9 @@ export function AnswerInput({
               setItems([]);
               setOpen(false);
             } else onEnter?.();
+          } else if (e.key === 'Backspace' && !value && onBackspaceEmpty) {
+            e.preventDefault();
+            onBackspaceEmpty();
           } else if (e.key === 'Escape') setOpen(false);
         }}
       />

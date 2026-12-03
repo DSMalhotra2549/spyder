@@ -13,6 +13,7 @@ import { dayLite, type RangeVM } from '../core/trends';
 import type { Db } from './db/db';
 import * as repo from './db/repo';
 import { reflectedMs } from './reflect';
+import { sleepOn } from './sleep';
 
 const DAY_MS = 86_400_000;
 
@@ -97,7 +98,7 @@ export function currentStreak(db: Db, nowMs: number, settings: Settings): number
 export function dayVM(db: Db, date: string | undefined, nowMs: number, settings: Settings): DayVM {
   const today = dateKey(nowMs);
   const d = date ?? today;
-  return { date: d, today, nowMs, summary: summaryFor(db, d, nowMs, settings), streak: currentStreak(db, nowMs, settings) };
+  return { date: d, today, nowMs, summary: summaryFor(db, d, nowMs, settings), streak: currentStreak(db, nowMs, settings), sleep: sleepOn(db, d) };
 }
 
 /** Week / Month pages: one DayLite per date in [from, to] (inclusive). */

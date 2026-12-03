@@ -10,6 +10,7 @@ import type { AskRow } from '../core/asks';
 import type { ScheduleRow } from '../core/settings';
 import type { PatternMatch } from '../core/defaults';
 import type { RangeVM } from '../core/trends';
+import type { SleepQuality } from '../core/sleep';
 
 export type { AppRow, AskRow, DayVM, Kpi, RangeVM, ReviewItem, ReviewVM, ScheduleRow };
 
@@ -122,6 +123,8 @@ export interface SpyderApi {
   getPrompt(): Promise<PromptWindowState>;
   /** P98: the midnight card: the lists replace the day's wins and improvements; null = Skip. */
   saveReflection(date: string, lists: { win: string[]; improve: string[] } | null): Promise<Ok | EngineError>;
+  /** P106: the sleep card's Save (minutes of the day and quality) or Skip (null). */
+  saveSleep(id: string, a: { bedMin: number; wakeMin: number; quality: SleepQuality | null } | null): Promise<Ok | EngineError>;
   onPrompt(cb: (p: PromptWindowState) => void): () => void;
 
   getDay(date?: string): Promise<DayVM>;
@@ -155,6 +158,8 @@ export interface SpyderApi {
 
   hideWidget(): Promise<void>;
   minimizeWidget(): Promise<void>;
+  /** P107: clicks pass through the bar while the pointer is over its info. */
+  setWidgetClickThrough(on: boolean): Promise<void>;
   showWidget(): Promise<void>;
   openDashboard(route?: string): Promise<void>;
   resizePrompt(height: number): Promise<void>;

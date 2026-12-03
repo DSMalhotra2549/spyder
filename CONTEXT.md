@@ -56,6 +56,10 @@ _Avoid_: log, label
 The free text that says what a block was spent on. Consecutive blocks with the same answer are shown joined but stay separate blocks until merged.
 _Avoid_: label, name
 
+**Task**:
+One of several things done in a block, added with `+` in the answer box. A block's tasks share its time and make up its one answer, joined by ` + ` (P105).
+_Avoid_: subtask, item
+
 **Tag**:
 Whether a block is Work, Break, Gym or Food. Every block has exactly one tag, set apart from its answer and changeable after the fact. Gym and Food are kinds of break: their time counts as break time (P74).
 _Avoid_: kind, type, category (categories are for activity)
@@ -68,8 +72,12 @@ A block tagged Break, Gym or Food. It may have an answer (e.g. "took a nap") or 
 _Avoid_: pause
 
 **Computer asleep or off**:
-Work-hours time when the loop was running but the laptop slept or Spyder wasn't running. It becomes a break block reading "Computer asleep or off", which the prompt asks about on return (P95). Time outside work hours stays untracked.
+Work-hours time when the loop was running but the laptop slept or Spyder wasn't running. It becomes a break block reading "Computer asleep or off", which the prompt asks about on return (P95). Time outside work hours stays untracked. A gap of 4 hours or more is sleep instead (P106).
 _Avoid_: sleep gap, downtime
+
+**Sleep**:
+A gap of 4 hours or more in the computer being on. It becomes no block; the sleep card asks when the user went to sleep and got up, and how well (Poor, OK, Good, Great), once, and Today shows it (P106).
+_Avoid_: night, rest
 
 **Away time** (in a block):
 Minutes within a block when the user wasn't at the computer. The loop keeps running; away time is shown as a hint when the block is accounted for and isn't asked about separately.

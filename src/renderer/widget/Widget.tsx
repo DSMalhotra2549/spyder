@@ -59,14 +59,33 @@ function Caps({ lines, className }: { lines: [string, string]; className?: strin
   );
 }
 
+/** P107: while the pointer is over the bar's info, it fades and clicks go to the window behind; the buttons stay. */
+function useClickThrough(): [boolean, (on: boolean) => void] {
+  const [faded, setFaded] = useState(false);
+  const set = (on: boolean) => {
+    setFaded(on);
+    void window.spyder.setWidgetClickThrough(on);
+  };
+  useEffect(() => {
+    // Hidden or minimized while faded: come back solid (main turns click-through off too).
+    const reset = () => document.hidden && setFaded(false);
+    document.addEventListener('visibilitychange', reset);
+    return () => document.removeEventListener('visibilitychange', reset);
+  }, []);
+  return [faded, set];
+}
+
 /**
  * Bar (P43, P49, P63): sharp corners, no panel. The left button opens the dashboard on Today; the
- * cells do nothing on click; everything but the buttons drags; – hides the bar. Not started is
- * highlighted (P59).
+ * cells do nothing on click; only the ⋮⋮ handle drags (P107); – hides the bar. Not started is
+ * highlighted (P59). Hovering the cells fades them and lets clicks through (P107).
  */
 function Bar({ w }: { w: WidgetPayload }) {
   const red = w.isDistracted;
   const met = w.productiveTodaySec >= w.goalSec;
+  const [faded, setFaded] = useClickThrough();
+  // The buttons keep a solid face (and their own outline) while the rest of the bar is see-through.
+  const solid = faded && 'bg-surface ring-1 ring-border-strong ring-inset';
   // Cells are content-sized and spread evenly (P49); they're inert and drag like the gaps.
   const cell = 'flex min-w-0 items-center gap-2';
   return (
@@ -74,10 +93,14 @@ function Bar({ w }: { w: WidgetPayload }) {
       data-testid="pill"
       data-style="bar"
       data-state={w.running ? 'running' : w.notStarted ? 'not-started' : 'off'}
+      data-faded={faded || undefined}
+      onMouseLeave={() => faded && setFaded(false)}
       className={clsx(
-        'drag relative flex h-[34px] w-[512px] items-stretch overflow-hidden border',
-        red ? 'border-red' : w.notStarted ? 'border-orange' : 'border-border-strong',
-        w.isDistracted
+        'relative flex h-[34px] w-[512px] items-stretch overflow-hidden border transition-[background-color,border-color] duration-150',
+        faded ? 'border-transparent bg-transparent' : red ? 'border-red' : w.notStarted ? 'border-orange' : 'border-border-strong',
+        faded
+          ? undefined
+          : w.isDistracted
           ? 'distracted bg-[color-mix(in_srgb,var(--color-red)_14%,var(--color-surface))]'
           : w.notStarted
             ? 'bg-[color-mix(in_srgb,var(--color-orange)_12%,var(--color-surface))]'
@@ -89,13 +112,21 @@ function Bar({ w }: { w: WidgetPayload }) {
         aria-label="Open dashboard"
         title="Open dashboard"
         onClick={() => void window.spyder.openDashboard('today')}
-        className="no-drag flex w-8 shrink-0 cursor-pointer items-center justify-center border-r border-border-strong bg-surface-2/60 text-muted outline-none hover:text-text"
+        className={clsx(
+          'no-drag flex w-8 shrink-0 cursor-pointer items-center justify-center border-r border-border-strong text-muted outline-none hover:text-text',
+          faded ? solid : 'bg-surface-2/60',
+        )}
       >
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
           {[0, 7].flatMap((x) => [0, 7].map((y) => <rect key={`${x}${y}`} x={x} y={y} width="5" height="5" rx="1" fill="currentColor" />))}
         </svg>
       </button>
-      <div className="flex min-w-0 flex-1 items-center justify-around px-1">
+      <div
+        data-testid="bar-info"
+        onMouseEnter={() => setFaded(true)}
+        onMouseLeave={() => setFaded(false)}
+        className={clsx('flex min-w-0 flex-1 items-center justify-around px-1 transition-opacity duration-150', faded && 'opacity-15')}
+      >
         <div data-testid="pill-body" className={clsx(cell, 'relative')}>
           {w.running ? (
             <span data-testid="timer" className={clsx('tabular text-[19px] leading-none font-bold whitespace-nowrap', red ? 'text-red' : 'text-text')}>
@@ -127,7 +158,7 @@ function Bar({ w }: { w: WidgetPayload }) {
         aria-label="Minimize"
         title="Minimize: behind your apps, then to the tray (tray or hotkey brings it back)"
         onClick={() => void window.spyder.minimizeWidget()}
-        className="no-drag flex w-8 shrink-0 cursor-pointer items-center justify-center border-l border-border-strong text-muted outline-none hover:text-text"
+        className={clsx('no-drag flex w-8 shrink-0 cursor-pointer items-center justify-center border-l border-border-strong text-muted outline-none hover:text-text', solid)}
       >
         <svg width="10" height="2" viewBox="0 0 10 2" aria-hidden>
           <path d="M0 1h10" stroke="currentColor" strokeWidth="1.6" />
@@ -136,7 +167,7 @@ function Bar({ w }: { w: WidgetPayload }) {
       <div
         data-testid="drag-handle"
         title="Drag to move"
-        className="flex w-6 shrink-0 cursor-move items-center justify-center border-l border-border-strong bg-surface-2/60 text-faint"
+        className={clsx('drag flex w-6 shrink-0 cursor-move items-center justify-center border-l border-border-strong text-faint', faded ? solid : 'bg-surface-2/60')}
       >
         <svg width="6" height="14" viewBox="0 0 6 14" aria-hidden>
           {[1.5, 7, 12.5].flatMap((y) => [

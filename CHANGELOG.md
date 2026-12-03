@@ -7,6 +7,22 @@ changed default, a migration, a new setting or a test-helper change. The full re
 
 Add an entry in the same commit as the change (see AGENTS.md → Commits).
 
+## 2026-12-03: Tasks in a block, sleep, click-through bar (P105, P106, P107)
+
+**What**
+- Every answer box has a `+` that adds another task on its own line (`×` or Backspace on an empty line removes one). A block keeps one answer, the tasks joined by ` + `; Today's block log lists them one per line (P105).
+- A gap of 4 h or more in the computer being on is sleep: no `Computer asleep or off` block, so the morning before the computer came on stays untracked. The prompt asks `How did you sleep?`: when you went to sleep and got up, and an optional quality (Poor · OK · Good · Great), with Save or Skip. Today shows a **Sleep** tile for the night (P106).
+- Hovering the bar's cells fades them and lets clicks through to the window behind; the dashboard button, minimize and the ⋮⋮ handle stay solid. The bar now moves only by its handle (P107).
+
+**Why**
+The user does several things in one block; was asked what they did from 10:00 after sleeping until 14:21; and wants to click what's under the bar.
+
+**If you pull this**
+- Migration 013 adds the `sleep` table (numbered to leave 009–012 to upstream).
+- New IPC: `saveSleep`, `setWidgetClickThrough`; `getDay` returns `sleep`; the prompt has a `sleep` view. Debug `state()` has `widgetClickThrough`.
+- `AnswerInput` now renders one line per task; its first line is still labelled `Answer`, later ones `Task 2`, `Task 3`…
+- The bar is no longer a drag region except its handle.
+
 ## 2026-11-26: Collapsed rows show their efficiency (P104)
 
 **What**

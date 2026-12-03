@@ -122,6 +122,13 @@ export interface GapBlockRow {
   name: string;
   createdMs: number;
 }
+/** P106: the computer was off from `offStartMs` to `offEndMs`; the sleep card asks when the user slept. */
+export interface SleepRow {
+  id: string;
+  offStartMs: number;
+  offEndMs: number;
+  createdMs: number;
+}
 export interface AwayInsertRow {
   id: string;
   startMs: number;
@@ -145,6 +152,8 @@ export type Effect =
   | { db: 'discardSession'; id: string }
   /** P95: an ended break block over time Spyder was asleep or off, asked about on return. */
   | { db: 'insertGapBlock'; row: GapBlockRow }
+  /** P106: a gap of 4 h or more, asked about as a night's sleep. */
+  | { db: 'insertSleep'; row: SleepRow }
   /** A block ended; the host shows the accounting prompt (P60). */
   | { blockEnded: string }
   /** An away interval ended; kept in memory as a hint (P61). */

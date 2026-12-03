@@ -220,6 +220,7 @@ const STAT_ICONS = {
   flame: 'M12 21c3.9 0 7-2.8 7-6.6 0-3.8-2.8-6.2-4.2-9.4-.5 2.3-1.8 3.7-3 4.5-.5-2.6-1.9-4.9-4.2-6.5.4 3.3-2.6 6-2.6 10.4 0 4.8 3.1 7.6 7 7.6z',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z',
   check: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.2l2.7 2.7L16 9.5',
+  moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
 } as const;
 
 export const statIcon = (name: keyof typeof STAT_ICONS, testId: string, className?: string) => (

@@ -217,7 +217,24 @@ export function showWidget(ctx: AppCtx): void {
 }
 
 export function hideWidget(ctx: AppCtx): void {
+  setWidgetClickThrough(ctx, false);
   ctx.widget?.hide();
+}
+
+let clickThrough = false;
+export const widgetClickThrough = () => clickThrough;
+
+/**
+ * P107: while the pointer is over the bar's info, clicks go to the window behind it. Mouse moves are still forwarded,
+ * so the bar sees the pointer reach a button (or leave) and turns this off. Quiet e2e windows stay click-through.
+ */
+export function setWidgetClickThrough(ctx: AppCtx, on: boolean): void {
+  const w = ctx.widget;
+  if (!w || w.isDestroyed() || on === clickThrough) return;
+  clickThrough = on;
+  if (QUIET) return;
+  if (on) w.setIgnoreMouseEvents(true, { forward: true });
+  else w.setIgnoreMouseEvents(false);
 }
 
 /** P83: on top, the bar's minimize drops it behind every window; already behind, it goes to the tray. */
@@ -225,6 +242,7 @@ export function minimizeWidget(ctx: AppCtx): void {
   const w = ctx.widget;
   if (!w || w.isDestroyed()) return;
   if (!w.isAlwaysOnTop()) return hideWidget(ctx);
+  setWidgetClickThrough(ctx, false);
   w.setAlwaysOnTop(false);
   w.blur(); // hands focus to the window below, so the app you were in stays in front
   sendToBack(w);

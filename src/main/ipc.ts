@@ -20,7 +20,8 @@ import { loadSettings, saveSettings } from './settings';
 import { BlockEditor } from './blockEdit';
 import { applyStyle, applyTheme } from './theme';
 import { isAppUrl } from './paths';
-import { hideWidget, minimizeWidget, openDashboard, resizePrompt, showWidget } from './windows';
+import type { SleepAnswer } from './sleep';
+import { hideWidget, minimizeWidget, openDashboard, resizePrompt, setWidgetClickThrough, showWidget } from './windows';
 
 const documentsDir = () => app.getPath('documents');
 const result = (err: EngineError | null) => err ?? { ok: true as const };
@@ -107,6 +108,7 @@ export function registerIpc(ctx: AppCtx, host: EngineHost, hooks: IpcHooks): voi
   h('answerBlocks', (answers: BlockAnswer[]) => host.answer(answers));
   h('answerSuggestions', (prefix: string) => repo.answerSuggestions(ctx.db, prefix));
   h('getPrompt', () => host.promptState());
+  h('saveSleep', (id: string, a: SleepAnswer | null) => host.saveSleep(id, a));
   h('saveReflection', (date: string, lists: { win: string[]; improve: string[] } | null) => host.saveReflection(date, lists));
 
   // Editing blocks after the fact (P64)
@@ -170,6 +172,7 @@ export function registerIpc(ctx: AppCtx, host: EngineHost, hooks: IpcHooks): voi
   // Windows
   h('hideWidget', () => hideWidget(ctx));
   h('minimizeWidget', () => minimizeWidget(ctx));
+  h('setWidgetClickThrough', (on: boolean) => setWidgetClickThrough(ctx, on === true));
   h('showWidget', () => showWidget(ctx));
   h('openDashboard', (route?: string) => openDashboard(ctx, route));
   h('resizePrompt', (height: number) => resizePrompt(ctx, height));

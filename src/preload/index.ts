@@ -14,8 +14,8 @@ const on = (channel: string) => (cb: (v: unknown) => void) => {
 
 const methods = [
   'getSettings', 'setSettings', 'getWidget', 'start', 'stop', 'setBlockLength', 'dismissReminder', 'keepWorking',
-  'answerBlocks', 'answerSuggestions', 'deleteBlocks', 'mergeBlocks', 'mergeRepeats', 'unmergeBlock', 'fillUntracked', 'tagBlocks', 'rateBlocks', 'undoEdit', 'getPrompt', 'saveReflection',
-  'hideWidget', 'minimizeWidget', 'openDashboard', 'resizePrompt',
+  'answerBlocks', 'answerSuggestions', 'deleteBlocks', 'mergeBlocks', 'mergeRepeats', 'unmergeBlock', 'fillUntracked', 'tagBlocks', 'rateBlocks', 'undoEdit', 'getPrompt', 'saveReflection', 'saveSleep',
+  'hideWidget', 'minimizeWidget', 'setWidgetClickThrough', 'openDashboard', 'resizePrompt',
   'getDay', 'saveRule', 'getReview', 'saveReviewItem', 'deleteReviewItem', 'completeReview', 'listKpis', 'saveKpi',
   'setKpiValue', 'showWidget',
   'getRange', 'listToAsk', 'appIcons', 'listRules', 'deleteRule', 'listTitlePatterns', 'saveTitlePattern', 'deleteTitlePattern',

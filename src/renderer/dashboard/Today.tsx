@@ -5,6 +5,8 @@ import { alikeRuns, appSlot, dayLog, neighbours, type AppRow, type LogEntry, typ
 import type { ActivityCategory } from '../../core/categorize';
 import { fmtDuration, fmtTime } from '../../core/format';
 import type { DayVM } from '../../core/review';
+import { QUALITY_LABEL } from '../../core/sleep';
+import { splitTasks } from '../../core/tasks';
 import { EFFICIENCIES, TAG_LABEL, TAGS, type Efficiency, type EngineError, type Tag } from '../../core/types';
 import type { EditResult, Ok } from '../../preload/api';
 import { AnswerInput, Btn } from '../ui/controls';
@@ -95,7 +97,7 @@ function StatRow({ vm, t }: { vm: DayVM; t: ReturnType<typeof statTexts> }) {
   const s = vm.summary;
   const frac = s.goalSec > 0 ? Math.min(1, s.productiveSec / s.goalSec) : 0;
   return (
-    <StatStrip cols={4}>
+    <StatStrip cols={vm.sleep ? 5 : 4}>
       <StatCell label="Productive" id="stat-productive" icon={statIcon('target', 'icon-productive')} value={t.productive} sub={t.productiveSub} tone={s.goalMet ? 'green' : undefined}>
         <div className="mt-2.5 h-1.5 overflow-hidden rounded-pill bg-text/10">
           <div className={clsx('h-full rounded-pill', s.goalMet ? 'bg-green' : 'bg-productive')} style={{ width: `${frac * 100}%` }} />
@@ -105,6 +107,16 @@ function StatRow({ vm, t }: { vm: DayVM; t: ReturnType<typeof statTexts> }) {
       <StatCell label="Efficiency" id="stat-efficiency" icon={statIcon('gauge', 'icon-efficiency')} value={t.efficiency} sub={t.efficiencySub} />
       {/* The flame is lit (orange) while the streak is alive. */}
       <StatCell label="Streak" id="stat-streak" icon={statIcon('flame', 'icon-streak', vm.streak > 0 ? 'text-orange' : undefined)} value={t.streak} sub="goal met in a row" />
+      {/* P106: the night that ended this day, once the sleep card is answered. */}
+      {vm.sleep && (
+        <StatCell
+          label="Sleep"
+          id="stat-sleep"
+          icon={statIcon('moon', 'icon-sleep')}
+          value={fmtDuration(Math.round((vm.sleep.wakeMs - vm.sleep.bedMs) / 1000))}
+          sub={`${span(vm.sleep.bedMs, vm.sleep.wakeMs)}${vm.sleep.quality ? ` · ${QUALITY_LABEL[vm.sleep.quality]}` : ''}`}
+        />
+      )}
     </StatStrip>
   );
 }
@@ -447,6 +459,8 @@ function BlockRow({
     if (picked) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [picked]);
   const text = answerText(x);
+  // P105: a block's tasks show one per line.
+  const tasks = splitTasks(text);
   const unanswered = x.kind !== 'break' && x.name === null;
   return (
     <li
@@ -495,7 +509,17 @@ function BlockRow({
               unanswered ? 'text-orange' : joinedPrev ? 'text-faint' : undefined,
             )}
           >
-            {text}
+            {tasks.length > 1 ? (
+              <span className="flex min-w-0 flex-col py-0.5">
+                {tasks.map((t, i) => (
+                  <span key={i} data-testid="block-task" className="truncate">
+                    {t}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              text
+            )}
           </button>
         )}
         {group && (

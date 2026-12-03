@@ -4,6 +4,7 @@ import type { AppCtx } from './context';
 import { hotkeyHandler } from './hotkey';
 import { isAppUrl } from './paths';
 import { trayInfo } from './tray';
+import { widgetClickThrough } from './windows';
 
 export type DebugHandler = (...args: never[]) => unknown;
 
@@ -31,6 +32,7 @@ export function registerDebug(ctx: AppCtx): void {
       hotkeyOk: ctx.hotkeyOk,
       widgetVisible: !!ctx.widget?.isVisible(),
       widgetOnTop: !!ctx.widget?.isAlwaysOnTop(),
+      widgetClickThrough: widgetClickThrough(),
       dashboardVisible: !!ctx.dashboard?.isVisible(),
     };
     for (const [k, fn] of stateParts) out[k] = fn();

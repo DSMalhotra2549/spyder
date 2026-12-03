@@ -302,13 +302,10 @@ describe('time asleep or off becomes break blocks (P95)', () => {
   });
 
   it('only the work hours of a sleep are filled; the night stays untracked, and days off get nothing', () => {
-    const s = on(T(16));
-    s.send({ type: 'AWAY_BEGIN', atMs: T(16, 30), reason: 'suspend' }, T(16, 30));
-    s.send({ type: 'AWAY_END' }, T(11, 0, 0, 25));
-    expect(gaps(s)).toEqual([
-      { startMs: T(16, 30), endMs: T(17), name: GAP_ANSWER },
-      { startMs: T(10, 0, 0, 25), endMs: T(11, 0, 0, 25), name: GAP_ANSWER },
-    ]);
+    const s = on(T(16, 0));
+    s.send({ type: 'AWAY_BEGIN', atMs: T(16, 50), reason: 'suspend' }, T(16, 50));
+    s.send({ type: 'AWAY_END' }, T(20));
+    expect(gaps(s)).toEqual([{ startMs: T(16, 50), endMs: T(17), name: GAP_ANSWER }]);
 
     const w = on(T(16, 0, 0, 27)); // Friday afternoon to Saturday
     w.send({ type: 'AWAY_BEGIN', atMs: T(17, 0, 0, 27), reason: 'suspend' }, T(17, 0, 0, 27));
@@ -341,6 +338,30 @@ describe('time asleep or off becomes break blocks (P95)', () => {
       r.send({ type: 'BOOT', heartbeat: { tsMs: T(10, 30), state: structuredClone(s.state) } }, T(12));
       expect(gaps(r, r.fx)).toEqual([{ startMs: T(10, 30), endMs: T(12), name: GAP_ANSWER }]);
     }
+  });
+
+  it('a gap of 4 h or more is a night’s sleep: no blocks, the sleep card asks instead (P106)', () => {
+    // Asleep at 02:28, the computer back on at 14:21: work hours from 10:00 aren't asked about.
+    const s = on(T(1, 0, 0, 25));
+    s.send({ type: 'AWAY_BEGIN', atMs: T(2, 28, 0, 25), reason: 'suspend' }, T(2, 28, 0, 25));
+    s.send({ type: 'AWAY_END' }, T(14, 21, 0, 25));
+    expect(gaps(s)).toEqual([]);
+    expect(s.db('insertSleep', s.fx)).toEqual([expect.objectContaining({ offStartMs: T(2, 28, 0, 25), offEndMs: T(14, 21, 0, 25) })]);
+    expect(s.state.loop!.block.startedMs).toBe(T(14, 21, 0, 25));
+
+    // Just under 4 h is still a nap.
+    const n = on(T(11));
+    n.send({ type: 'AWAY_BEGIN', atMs: T(12), reason: 'suspend' }, T(12));
+    n.send({ type: 'AWAY_END' }, T(15, 59));
+    expect(n.db('insertSleep')).toEqual([]);
+    expect(gaps(n)).toEqual([{ startMs: T(12), endMs: T(15, 59), name: GAP_ANSWER }]);
+
+    // Spyder off overnight, by heartbeat.
+    const r = new Sim();
+    r.settings.trackFromStartup = true;
+    r.send({ type: 'BOOT', heartbeat: { tsMs: T(16, 30), state: structuredClone(s.state) } }, T(11, 0, 0, 26));
+    expect(gaps(r, r.fx)).toEqual([]);
+    expect(r.db('insertSleep', r.fx)).toHaveLength(1);
   });
 
   it('nothing is filled when the loop wasn’t running', () => {

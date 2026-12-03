@@ -69,6 +69,9 @@ function applyOne(db: Db, e: DbEffect): void {
     case 'insertGapBlock':
       insertEndedBlock(db, { ...e.row, tag: 'break' });
       return;
+    case 'insertSleep':
+      db.run('INSERT INTO sleep (id, off_start_ms, off_end_ms, created_ms) VALUES (?, ?, ?, ?)', e.row.id, e.row.offStartMs, e.row.offEndMs, e.row.createdMs);
+      return;
   }
 }
 

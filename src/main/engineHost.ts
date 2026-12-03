@@ -6,9 +6,10 @@ import { categorize, type ActivityCategory, type ActivityKey, type Rule } from '
 import { fmtClock } from '../core/format';
 import { initialNudge, nudgeMessage, stepNudge, type NudgeState } from '../core/nudge';
 import type { AskRow } from '../core/asks';
-import { accountView, improvesView, reflectView, reminderView, type ImprovesVM, type PendingBlock, type PromptVM } from '../core/promptView';
+import { accountView, improvesView, reflectView, reminderView, sleepView, type ImprovesVM, type PendingBlock, type PromptVM } from '../core/promptView';
 import { addDays, dateKey, mergeOverride, minutesOfDay, startOfDay, workWindow, type DayOverride } from '../core/schedule';
 import type { ScheduleRow } from '../core/settings';
+import { isSleepQuality } from '../core/sleep';
 import { isEfficiency, TAGS, tagOf, type Ctx, type Effect, type EngineError, type EngineEvent, type EngineState, type Tag } from '../core/types';
 import type { WidgetPayload } from '../preload/api';
 import type { AppCtx } from './context';
@@ -17,6 +18,7 @@ import { toast } from './notify';
 import { listToAsk, refreshReview, summaryFor } from './report';
 import { answeredToday, lastDay, reflectDay, saveReflection, type ReflectDay } from './reflect';
 import { saveSettings, loadSettings } from './settings';
+import { pendingSleep, saveSleep, type SleepAnswer, type SleepAsk } from './sleep';
 import { setTrayTooltip } from './tray';
 import { hidePrompt, openDashboard, showPrompt } from './windows';
 
@@ -47,6 +49,8 @@ export class EngineHost {
   private reflect: ReflectDay | null = null;
   /** P99: the last day's improvements, until a block of today is answered. */
   private improves: ImprovesVM | null = null;
+  /** P106: today's night of sleep waiting to be asked about; recomputed with the pending blocks. */
+  private sleep: SleepAsk | null = null;
   private lastWidget = '';
   private lastPrompt = '';
   private lastPendingCount = 0;
@@ -195,6 +199,17 @@ export class EngineHost {
     return { ok: true };
   }
 
+  /** P106: the sleep card's Save (times and quality) or Skip (null). */
+  saveSleep(id: string, a: SleepAnswer | null): Result {
+    if (id !== this.sleep?.id) return { error: 'invalid', message: 'That night isn’t being asked about' };
+    const min = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1440;
+    if (a && (!min(a.bedMin) || !min(a.wakeMin))) return { error: 'invalid', message: 'Pick when you went to sleep and got up' };
+    if (a && a.quality !== null && !isSleepQuality(a.quality)) return { error: 'invalid', message: 'No such quality' };
+    saveSleep(this.app.db, id, a, this.app.clock.now());
+    this.dataChanged();
+    return { ok: true };
+  }
+
   // ---- nudge (plan §8) ---------------------------------------------------------------
   feedSample(sample: ActivitySample, tsMs = this.app.clock.now()): ActivityCategory {
     const category = categorize(sample, this.rules);
@@ -268,6 +283,7 @@ export class EngineHost {
       const span = this.pending.length ? [Math.min(...this.pending.map((b) => b.startMs)), Math.max(...this.pending.map((b) => b.endMs))] : null;
       this.asks = span ? listToAsk(this.app.db, span[0], span[1]) : [];
       this.reflect = reflectDay(this.app.db, now);
+      this.sleep = pendingSleep(this.app.db, now);
       const last = answeredToday(this.app.db, now, GAP_ANSWER) ? null : lastDay(this.app.db, now);
       this.improves = last && improvesView(last.date, day, last.improves);
       this.pendingDirty = false;
@@ -296,6 +312,9 @@ export class EngineHost {
     const pending = this.pendingBlocks();
     const canContinue = !this.state.loop && !!this.state.cut && dateKey(this.state.cut.atMs) === dateKey(this.app.clock.now());
     if (pending.length) return accountView(pending, repo.lastAnswer(this.app.db), canContinue, this.asks, this.improves);
+    // P106: then last night's sleep.
+    const sl = this.sleep;
+    if (sl) return sleepView(sl.id, sl.offStartMs, sl.offEndMs);
     // P98: after today's blocks are accounted for, the day that ended.
     const r = this.app.settings.askReflection ? this.reflect : null;
     if (r) return reflectView(r.date, dateKey(this.app.clock.now()), r.wins, r.improves);

@@ -1,11 +1,14 @@
-// Prompt window (#/prompt): accounting for ended blocks (P60, with P70's asks), the midnight card (P98) or the start reminder (P59). DESIGN.md §3.
+// Prompt window (#/prompt): accounting for ended blocks (P60, with P70's asks), the sleep card (P106), the midnight card (P98) or the start reminder (P59). DESIGN.md §3.
+import clsx from 'clsx';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { AccountBlockVM, AccountVM, ImprovesVM, ReflectVM, ReminderVM } from '../../core/promptView';
+import { fmtTime } from '../../core/format';
+import type { AccountBlockVM, AccountVM, ImprovesVM, ReflectVM, ReminderVM, SleepVM } from '../../core/promptView';
+import { QUALITY_LABEL, SLEEP_QUALITIES, type SleepQuality } from '../../core/sleep';
 import type { Efficiency, EngineError, Tag } from '../../core/types';
 import type { BlockAnswer, Ok, PromptWindowState } from '../../preload/api';
 import { dur } from '../dashboard/stats';
 import { applyGlassTint, CategoryButtons, Segmented } from '../dashboard/parts';
-import { AnswerInput, Btn, EfficiencyPicker, WrapInput } from '../ui/controls';
+import { AnswerInput, Btn, EfficiencyPicker, inputCls, WrapInput } from '../ui/controls';
 
 export function PromptWindow() {
   const [st, setSt] = useState<PromptWindowState>(null);
@@ -36,6 +39,7 @@ export function PromptWindow() {
   return (
     <div ref={root} className="p-2">
       {st?.view === 'account' && <AccountCard key={st.blocks.map((b) => b.id).join()} p={st} />}
+      {st?.view === 'sleep' && <SleepCard key={st.id} p={st} />}
       {st?.view === 'reflect' && <ReflectCard key={st.date} p={st} />}
       {st?.view === 'reminder' && <ReminderCard p={st} />}
     </div>
@@ -226,6 +230,65 @@ function Asks({ p }: { p: AccountVM }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** `HH:MM` from an `<input type="time">` as minutes of the day. */
+const minOf = (t: string) => {
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
+};
+
+/** P106: after 4 h or more off, when the user went to sleep and got up (starting from when the computer was off), and how well. */
+function SleepCard({ p }: { p: SleepVM }) {
+  const [bed, setBed] = useState(fmtTime(p.offStartMs));
+  const [wake, setWake] = useState(fmtTime(p.offEndMs));
+  const [quality, setQuality] = useState<SleepQuality | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const send = async (save: boolean) => {
+    if (save && (!bed || !wake)) return setError('Pick when you went to sleep and got up');
+    setError(errText(await window.spyder.saveSleep(p.id, save ? { bedMin: minOf(bed), wakeMin: minOf(wake), quality } : null)));
+  };
+  const time = (label: string, testId: string, value: string, set: (v: string) => void) => (
+    <label className="flex flex-col gap-1">
+      <span className="caps text-muted">{label}</span>
+      <input type="time" data-testid={testId} className={inputCls} value={value} onChange={(e) => set(e.target.value)} />
+    </label>
+  );
+  return (
+    <Card testId="prompt-sleep" color="var(--color-accent)" heading={p.heading} right={p.body}>
+      <div className="text-[15px] font-semibold text-text">{p.title}</div>
+      <div className="flex gap-3">
+        {time('Went to sleep', 'sleep-bed', bed, setBed)}
+        {time('Got up', 'sleep-wake', wake, setWake)}
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="caps text-muted">Quality</span>
+        <div data-testid="sleep-quality" role="group" aria-label="Sleep quality" className="inline-flex rounded-control bg-surface-2 p-0.5">
+          {SLEEP_QUALITIES.map((q) => (
+            <button
+              key={q}
+              type="button"
+              data-value={q}
+              aria-pressed={q === quality}
+              onClick={() => setQuality(q === quality ? null : q)}
+              className={clsx('h-6 rounded-chip px-2 text-[12px] font-medium', q === quality ? 'bg-accent text-on-accent' : 'text-muted hover:text-text')}
+            >
+              {QUALITY_LABEL[q]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <Btn pill variant="primary" data-testid="sleep-save" onClick={() => void send(true)}>
+          Save
+        </Btn>
+        <Btn pill data-testid="sleep-skip" onClick={() => void send(false)}>
+          Skip
+        </Btn>
+      </div>
+      {error && <div className="text-[12px] text-red">{error}</div>}
+    </Card>
   );
 }
 

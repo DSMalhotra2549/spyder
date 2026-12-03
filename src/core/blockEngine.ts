@@ -3,6 +3,7 @@
 // written by the host straight to the DB (they don't change the loop), so the engine only runs blocks,
 // the start reminder, the end of work hours and away hints.
 import { addDays, dateKey, inWork, minutesOfDay, startOfDay, workdayPct } from './schedule';
+import { SLEEP_MIN_MS } from './sleep';
 import type { Ctx, Effect, EngineError, EngineEvent, EngineState, Loop, ReduceResult, RunningBlock } from './types';
 
 export const HEARTBEAT_EVERY_MS = 15_000;
@@ -178,9 +179,14 @@ function sleep(r: Run, at: number): void {
 
 /**
  * P95: the work hours between `from` and `to` (Spyder asleep or off while the loop ran) become break blocks, one per
- * day, which the prompt asks about on return. Time outside work hours stays untracked.
+ * day, which the prompt asks about on return. Time outside work hours stays untracked. P106: a gap of 4 h or more is
+ * a night's sleep instead: no blocks, and the sleep card asks about it.
  */
 function fillGap(r: Run, from: number, to: number): void {
+  if (to - from >= SLEEP_MIN_MS) {
+    r.emit({ db: 'insertSleep', row: { id: r.ctx.newId(), offStartMs: from, offEndMs: to, createdMs: r.now } });
+    return;
+  }
   for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
     const w = r.ctx.window(day);
     if (!w) continue;
