@@ -36,6 +36,7 @@ export interface Sheet {
 
 export const SHEET_NAMES = [
   'Sessions',
+  'Tasks',
   'Activity',
   'App-Site summary',
   'Daily summary',
@@ -117,6 +118,20 @@ export function buildSheets(db: Db, from: string, to: string, nowMs: number, set
         s.kind === 'break' ? null : s.efficiency,
       ];
     }),
+  };
+
+  // ---- Tasks (P109): one row per task of a block's answer, from the block_tasks view ---------
+  const tasks = db.all<{ task_no: number; task: string; started_ms: number; ended_ms: number | null; kind: string; tag: string | null }>(
+    `SELECT t.task_no, t.task, t.started_ms, t.ended_ms, s.kind, s.tag FROM block_tasks t JOIN sessions s ON s.id = t.block_id
+      WHERE t.started_ms >= ? AND t.started_ms < ? ORDER BY t.started_ms, t.task_no`,
+    d0,
+    d1,
+  );
+  const taskSheet: Sheet = {
+    name: 'Tasks',
+    columns: [col('Date', 'date'), col('Start', 'time'), col('End', 'time'), col('Kind', 'text', 9), col('Task #', 'int', 8), col('Task', 'text', 30)],
+    // No duration: time isn't divided between a block's tasks (P105).
+    rows: tasks.map((t) => [dateKey(t.started_ms), t.started_ms, t.ended_ms, t.tag ?? t.kind, t.task_no, t.task]),
   };
 
   // ---- Activity ------------------------------------------------------------------
@@ -337,7 +352,7 @@ export function buildSheets(db: Db, from: string, to: string, nowMs: number, set
     ]),
   };
 
-  return [sessionSheet, activitySheet, appSheet, dailySheet, awaySheet, reviewSheet, kpiSheet];
+  return [sessionSheet, taskSheet, activitySheet, appSheet, dailySheet, awaySheet, reviewSheet, kpiSheet];
 }
 
 // ---- writers ---------------------------------------------------------------------------

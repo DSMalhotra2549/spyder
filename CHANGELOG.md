@@ -7,6 +7,19 @@ changed default, a migration, a new setting or a test-helper change. The full re
 
 Add an entry in the same commit as the change (see AGENTS.md → Commits).
 
+## 2026-12-04: Tasks one row each (P109)
+
+**What**
+- The database has a `block_tasks` view: one row per task of a block's answer (`Email + Call` → `Email`, `Call`), with the block's id, the task's number and the block's start and end. No duration per task.
+- Export gets a **Tasks** sheet (and `tasks.csv`) after Sessions: Date · Start · End · Kind · Task # · Task.
+
+**Why**
+Viewing the data later is easier with each task on its own row than with `x + y`.
+
+**If you pull this**
+- Migration 015 creates the `block_tasks` view. A future migration that drops or renames a `sessions` column it uses (`id`, `kind`, `name`, `deleted_ms`, `started_ms`, `ended_ms`) must drop and recreate the view first.
+- `SHEET_NAMES` has `Tasks` second; the workbook now has 8 sheets.
+
 ## 2026-12-04: Non-productive work and Time waste tags (P108)
 
 **What**

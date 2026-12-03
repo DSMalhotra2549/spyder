@@ -57,7 +57,7 @@ The free text that says what a block was spent on. Consecutive blocks with the s
 _Avoid_: label, name
 
 **Task**:
-One of several things done in a block, added with `+` in the answer box. A block's tasks share its time and make up its one answer, joined by ` + ` (P105).
+One of several things done in a block, added with `+` in the answer box. A block's tasks share its time and make up its one answer, joined by ` + ` (P105). The `block_tasks` view and Export's Tasks sheet list them one row each, with no time of their own (P109).
 _Avoid_: subtask, item
 
 **Tag**:
