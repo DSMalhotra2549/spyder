@@ -7,6 +7,24 @@ changed default, a migration, a new setting or a test-helper change. The full re
 
 Add an entry in the same commit as the change (see AGENTS.md → Commits).
 
+## 2026-12-04: Non-productive work and Time waste tags (P108)
+
+**What**
+- Two new tags beside Work, Break, Gym and Food. **Non-productive work** counts as work time and can be rated, but never as productive time (so never toward the goal, day score or streak). **Time waste** is neither work nor break time.
+- The prompt has one button per tag: `Work` (was `Save`; Enter still saves as Work) · `Non-productive` · `Time waste` · `Break`. In Each separately every row has `Non-prod` · `Waste` · `Break` toggles. Review's leftovers get the same buttons.
+- A **Time waste** stat tile on Today (with non-productive work time under it), Week and Month; a Time waste column in Review's day summary; a Time waste stack on Week's bars; own slices in Where the day went.
+- Today's tag dropdowns list `Non-prod` and `Waste`; each tag has its own colour in Settings → Look (amber and red by default), used in the log, timelines and Visualizer.
+- Export: the Sessions sheet's Kind says `nonprod` / `waste`; the Daily summary gets `Non-productive` and `Time waste` columns.
+
+**Why**
+The user wants to tell real work from busywork, and to see wasted time counted against the day instead of hiding as a break.
+
+**If you pull this**
+- Migration 014 rebuilds `sessions.tag` with a CHECK of `gym`, `food`, `nonprod`, `waste` (numbered after our 013). Upstream's 009 also rebuilds this column (adding `sleep`): merging upstream needs one combined CHECK, or 009 will fail on rows tagged `nonprod` / `waste`.
+- `breakSec` no longer includes Time waste; `DaySummary` gains `nonProductiveSec` and `wasteSec`, `DayLite`/`RangeStats` gain `wasteSec`, `DayStacks` gains `waste`.
+- New settings keys `nonprodColor`, `wasteColor`. New tag helpers `isWorkTag` / `storedTag` in `src/core/types.ts`.
+- The prompt's primary button reads `Work` (testid still `account-save`); new testids `account-nonprod`, `account-waste`, `account-row-nonprod`, `account-row-waste`, `leftover-nonprod`, `leftover-waste`, `stat-waste`, `range-waste`.
+
 ## 2026-12-03: Tasks in a block, sleep, click-through bar (P105, P106, P107)
 
 **What**

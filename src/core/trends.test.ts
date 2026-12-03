@@ -43,7 +43,7 @@ describe('trends', () => {
   it('day stacks split work by category and add break and away', () => {
     const d = lite(24, { yt: true });
     // 120 min work: VS Code 30, YouTube 10, Slack 10 → productive = 120 − 10 − 10.
-    expect(d.stacks).toEqual({ productive: 100 * 60, neutral: 600, distracting: 600, uncategorized: 0, break: 900, away: 600 });
+    expect(d.stacks).toEqual({ productive: 100 * 60, neutral: 600, distracting: 600, uncategorized: 0, break: 900, waste: 0, away: 600 });
     expect(stackTotal(d.stacks)).toBe(d.workSec + 900 + 600);
     expect(d.productiveSec).toBe(110 * 60);
   });
@@ -57,6 +57,15 @@ describe('trends', () => {
     expect([r.ratedSec, r.effectiveSec, r.efficiency]).toEqual([4 * 3600, 2 * 3600, 0.5]);
     expect(dayEfficiency({ ratedSec: 0, effectiveSec: 0 })).toBeNull();
     expect(rangeStats([lite(24)]).efficiency).toBeNull();
+  });
+
+  it('range time waste sums past days only (P108)', () => {
+    const r = rangeStats([
+      { ...lite(23), wasteSec: 600 },
+      { ...lite(24), wasteSec: 1200 },
+      { ...lite(26, {}, '2026-11-25'), wasteSec: 3600 }, // future: left out
+    ]);
+    expect(r.wasteSec).toBe(1800);
   });
 
   it('range stats count scheduled days up to today only', () => {

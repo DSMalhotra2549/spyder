@@ -63,11 +63,13 @@ export function CategoryButtons({ current, onPick, size }: { current: ActivityCa
  */
 /** P67: the user's work colour, used by every work block in the dashboard. */
 /** P67, P74: the user's tag colours from Settings. */
-export function applyTagColors(s: { workColor: string; gymColor: string; foodColor: string }): void {
+export function applyTagColors(s: { workColor: string; gymColor: string; foodColor: string; nonprodColor: string; wasteColor: string }): void {
   const root = document.documentElement.style;
   root.setProperty('--color-work', s.workColor);
   root.setProperty('--color-gym', s.gymColor);
   root.setProperty('--color-food', s.foodColor);
+  root.setProperty('--color-nonprod', s.nonprodColor);
+  root.setProperty('--color-waste', s.wasteColor);
 }
 
 /** P90: how strongly the dashboard's glass is tinted, from Settings. */
@@ -204,9 +206,9 @@ export function Card({
 }
 
 /** One bordered strip of stat cells divided by hairlines (Today, Week, Month). */
-export function StatStrip({ cols, children }: { cols: 4 | 5; children: ReactNode }) {
+export function StatStrip({ cols, children }: { cols: 4 | 5 | 6; children: ReactNode }) {
   return (
-    <section className={clsx('grid gap-3', cols === 4 ? 'grid-cols-4' : 'grid-cols-5')}>
+    <section className={clsx('grid gap-3', cols === 4 ? 'grid-cols-4' : cols === 5 ? 'grid-cols-5' : 'grid-cols-6')}>
       {children}
     </section>
   );
@@ -221,6 +223,7 @@ const STAT_ICONS = {
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z',
   check: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.2l2.7 2.7L16 9.5',
   moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+  hourglass: 'M6.5 3.5h11M6.5 20.5h11M7.5 3.5c0 4.5 4.5 5.5 4.5 8.5s-4.5 4-4.5 8.5M16.5 3.5c0 4.5-4.5 5.5-4.5 8.5s4.5 4 4.5 8.5',
 } as const;
 
 export const statIcon = (name: keyof typeof STAT_ICONS, testId: string, className?: string) => (

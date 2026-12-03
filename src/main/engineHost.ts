@@ -10,7 +10,7 @@ import { accountView, improvesView, reflectView, reminderView, sleepView, type I
 import { addDays, dateKey, mergeOverride, minutesOfDay, startOfDay, workWindow, type DayOverride } from '../core/schedule';
 import type { ScheduleRow } from '../core/settings';
 import { isSleepQuality } from '../core/sleep';
-import { isEfficiency, TAGS, tagOf, type Ctx, type Effect, type EngineError, type EngineEvent, type EngineState, type Tag } from '../core/types';
+import { isEfficiency, isWorkTag, TAGS, tagOf, type Ctx, type Effect, type EngineError, type EngineEvent, type EngineState, type Tag } from '../core/types';
 import type { WidgetPayload } from '../preload/api';
 import type { AppCtx } from './context';
 import * as repo from './db/repo';
@@ -175,9 +175,9 @@ export class EngineHost {
       if (a.tag !== undefined && !TAGS.includes(a.tag)) return { error: 'invalid', message: 'No such tag' };
       const tag: Tag = a.tag ?? tagOf(row);
       const text = a.answer?.trim() || null;
-      if (tag === 'work' && text === null) return { error: 'invalid', message: 'Say what you did, or pick Break' };
-      // P75: only work blocks are rated.
-      if (a.efficiency != null && (!isEfficiency(a.efficiency) || tag !== 'work')) return { error: 'invalid', message: 'Only a work block can be rated 25, 50, 75 or 100%' };
+      if (isWorkTag(tag) && text === null) return { error: 'invalid', message: 'Say what you did, or pick Break' };
+      // P75, P108: only work and non-productive blocks are rated.
+      if (a.efficiency != null && (!isEfficiency(a.efficiency) || !isWorkTag(tag))) return { error: 'invalid', message: 'Only a work block can be rated 25, 50, 75 or 100%' };
       clean.push({ id: a.id, answer: text, tag, ...(a.efficiency !== undefined && { efficiency: a.efficiency }) });
     }
     repo.writeAnswers(this.app.db, clean);

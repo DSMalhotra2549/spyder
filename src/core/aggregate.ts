@@ -3,7 +3,7 @@ import { categorize, type ActivityCategory, type Rule } from './categorize';
 import { isIgnoredExe, type MatchType } from './defaults';
 import { addDays, dayStartFromKey } from './schedule';
 import type { Settings } from './settings';
-import { tagOf, type AwayClassification, type AwayReason, type EndReason, type Kind, type SessionStatus, type Tag, type WorkWindow } from './types';
+import { isWorkTag, tagOf, type AwayClassification, type AwayReason, type EndReason, type Kind, type SessionStatus, type Tag, type WorkWindow } from './types';
 
 export interface DaySession {
   id: string;
@@ -17,8 +17,8 @@ export interface DaySession {
   startedMs: number;
   endedMs: number | null;
   endReason: EndReason | null;
-  /** P74: Gym or Food on a break; left out or null otherwise. */
-  tag?: 'gym' | 'food' | null;
+  /** P74, P108: `sessions.tag` (gym, food, waste on a break; nonprod on work); left out or null otherwise. */
+  tag?: 'gym' | 'food' | 'waste' | 'nonprod' | null;
   /** P75: the user's rating, 0–100 (25/50/75/100 when picked; a merge keeps the mean). Left out or null = not rated. */
   efficiency?: number | null;
   /** P86: made by a merge that can be unmerged. Left out = no. */
@@ -120,7 +120,12 @@ export interface DaySummary {
   window: WorkWindow | null;
   scheduledSec: number;
   workSec: number;
+  /** P108: work time in Non-productive work blocks; part of workSec, never of productiveSec. */
+  nonProductiveSec: number;
+  /** Break, Gym and Food time (not Time waste, P108). */
   breakSec: number;
+  /** P108: time in Time waste blocks; neither work nor break. */
+  wasteSec: number;
   notWorkingSec: number;
   awayPendingSec: number;
   distractingSec: number;
@@ -221,6 +226,7 @@ export function daySummary(
   const d1 = addDays(d0, 1);
   const win = data.window;
   const kindOf = new Map(data.sessions.map((s) => [s.id, s.kind]));
+  const tagById = new Map(data.sessions.map((s) => [s.id, tagOf(s)]));
   const segEnd = (g: DaySegment) => g.endMs ?? Math.max(g.startMs, data.nowMs);
 
   // Segments clipped to the day.
@@ -228,7 +234,9 @@ export function daySummary(
     .map((g) => ({ ...g, s: Math.max(g.startMs, d0), e: Math.min(segEnd(g), d1) }))
     .filter((g) => g.e > g.s);
   const work = daySegs.filter((g) => kindOf.get(g.sessionId) !== 'break');
-  const brk = daySegs.filter((g) => kindOf.get(g.sessionId) === 'break');
+  const brk = daySegs.filter((g) => kindOf.get(g.sessionId) === 'break' && tagById.get(g.sessionId) !== 'waste');
+  const waste = daySegs.filter((g) => tagById.get(g.sessionId) === 'waste');
+  const nonprod = work.filter((g) => tagById.get(g.sessionId) === 'nonprod');
 
   const awayDay = data.away
     .map((a) => ({ ...a, s: Math.max(a.startMs, d0), e: Math.min(a.endMs, d1) }))
@@ -247,10 +255,14 @@ export function daySummary(
 
   const workCatMs: Record<ActivityCategory, number> = { productive: 0, neutral: 0, distracting: 0, uncategorized: 0 };
   for (const x of acts) for (const g of work) workCatMs[x.cat] += overlap(x.s, x.e, g.s, g.e);
+  let nonprodDistractingMs = 0;
+  for (const x of acts) if (x.cat === 'distracting') for (const g of nonprod) nonprodDistractingMs += overlap(x.s, x.e, g.s, g.e);
 
   const workSec = sec(workMs);
   const distractingSec = sec(workCatMs.distracting);
-  const productiveSec = workSec - distractingSec;
+  const nonProductiveSec = sec(segMs(nonprod));
+  // P108: non-productive work isn't productive, distracting or not (its distraction is already in distractingSec).
+  const productiveSec = workSec - distractingSec - (nonProductiveSec - sec(nonprodDistractingMs));
   const scheduledSec = win ? sec(Math.min(win.endMs, d1) - Math.max(win.startMs, d0)) : 0;
 
   // Apps & sites in scope.
@@ -330,7 +342,9 @@ export function daySummary(
     window: win,
     scheduledSec,
     workSec,
+    nonProductiveSec,
     breakSec: sec(breakMs),
+    wasteSec: sec(segMs(waste)),
     notWorkingSec: sec(awayMs((c) => c === 'not_working')),
     awayPendingSec: sec(awayMs((c) => c === null)),
     distractingSec,
@@ -382,26 +396,32 @@ export function daySummary(
  * count in neither, so nothing is guessed for them.
  */
 export function rated(sessions: Pick<SessionLine, 'tag' | 'efficiency' | 'daySec'>[]): { ratedSec: number; effectiveSec: number } {
-  const xs = sessions.filter((x) => x.tag === 'work' && x.efficiency !== null);
+  const xs = sessions.filter((x) => isWorkTag(x.tag) && x.efficiency !== null);
   return {
     ratedSec: xs.reduce((t, x) => t + x.daySec, 0),
     effectiveSec: Math.round(xs.reduce((t, x) => t + (x.daySec * x.efficiency!) / 100, 0)),
   };
 }
 
-export type TimeSplitKey = 'work' | 'break' | 'gym' | 'food' | 'unanswered' | 'untracked';
+export type TimeSplitKey = 'work' | 'nonprod' | 'waste' | 'break' | 'gym' | 'food' | 'unanswered' | 'untracked';
 
 /**
- * Where the day's time went (P68, P74): work blocks, breaks, gym, food, ended work blocks not accounted for,
- * untracked. Empty parts are dropped.
+ * Where the day's time went (P68, P74, P108): work, non-productive work, time waste, breaks, gym, food, ended work
+ * blocks not accounted for, untracked. Empty parts are dropped.
  */
-export function timeSplit(s: Pick<DaySummary, 'workSec' | 'breakSec' | 'untrackedSec' | 'sessions'>): { key: TimeSplitKey; sec: number }[] {
+export function timeSplit(
+  s: Pick<DaySummary, 'workSec' | 'nonProductiveSec' | 'breakSec' | 'wasteSec' | 'untrackedSec' | 'sessions'>,
+): { key: TimeSplitKey; sec: number }[] {
   const unanswered = s.sessions.filter((x) => x.kind !== 'break' && x.name === null && !x.running).reduce((t, x) => t + x.daySec, 0);
+  const unansweredNonprod = s.sessions.filter((x) => x.tag === 'nonprod' && x.name === null && !x.running).reduce((t, x) => t + x.daySec, 0);
   const tagged = (t: Tag) => s.sessions.filter((x) => x.tag === t).reduce((n, x) => n + x.daySec, 0);
   const gym = tagged('gym');
   const food = tagged('food');
+  const nonprod = s.nonProductiveSec - unansweredNonprod;
   const parts: { key: TimeSplitKey; sec: number }[] = [
-    { key: 'work', sec: s.workSec - unanswered },
+    { key: 'work', sec: s.workSec - nonprod - unanswered },
+    { key: 'nonprod', sec: nonprod },
+    { key: 'waste', sec: s.wasteSec },
     { key: 'break', sec: s.breakSec - gym - food },
     { key: 'gym', sec: gym },
     { key: 'food', sec: food },

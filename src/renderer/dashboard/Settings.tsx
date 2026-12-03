@@ -199,6 +199,8 @@ export function Settings() {
               {(
                 [
                   ['workColor', 'Work colour', 'for work blocks'],
+                  ['nonprodColor', 'Non-productive colour', 'for non-productive work blocks'],
+                  ['wasteColor', 'Time waste colour', 'for time waste blocks'],
                   ['gymColor', 'Gym colour', 'for gym blocks'],
                   ['foodColor', 'Food colour', 'for food blocks'],
                 ] as const

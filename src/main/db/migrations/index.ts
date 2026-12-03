@@ -8,6 +8,7 @@ import merges from './006_merges.sql?raw';
 import reflections from './007_reflections.sql?raw';
 import appPaths from './008_app_paths.sql?raw';
 import sleep from './013_sleep.sql?raw';
+import nonprodWaste from './014_nonprod_waste.sql?raw';
 import type { Migration } from '../migrate';
 
 export const MIGRATIONS: Migration[] = [
@@ -20,4 +21,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 7, sql: reflections },
   { version: 8, sql: appPaths },
   { version: 13, sql: sleep },
+  { version: 14, sql: nonprodWaste },
 ];

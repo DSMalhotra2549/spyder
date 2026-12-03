@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { alikeRuns, dayLog, neighbours } from '../core/aggregate';
 import { dateKey } from '../core/schedule';
-import { TAG_LABEL, tagOf, type Efficiency, type EngineError, type Tag } from '../core/types';
+import { isWorkTag, storedTag, TAG_LABEL, tagOf, type Efficiency, type EngineError, type Tag } from '../core/types';
 import type { AppCtx } from './context';
 import type { Db, Row } from './db/db';
 import { BREAK_NAME, insertEndedBlock } from './db/repo';
@@ -101,7 +101,7 @@ export class BlockEditor {
     );
     if (taken) return invalid('Some of that time already belongs to a block');
     const text = answer?.trim() || null;
-    if (tag === 'work' && text === null) return invalid('Say what you did, or pick Break');
+    if (isWorkTag(tag) && text === null) return invalid('Say what you did, or pick Break');
     const id = randomUUID();
     insertEndedBlock(this.db, { id, segmentId: randomUUID(), startMs, endMs, tag, name: text, createdMs: now });
     // Undo hides the new block again, so its time is untracked as before.
@@ -122,12 +122,12 @@ export class BlockEditor {
     const date = dateKey(rows[0].started_ms as number);
     if (!neighbours(this.log(date), rows.map((r) => r.id as string))) return invalid('Only blocks next to each other can be merged');
     const tags = new Set(rows.map(rowTag));
-    if (tags.has('work') && tags.size > 1) return invalid('A break can’t be merged with work blocks. Change their tags first.');
+    if ([...tags].some(isWorkTag) && [...tags].some((t) => !isWorkTag(t))) return invalid('A break can’t be merged with work blocks. Change their tags first.');
     if (tags.size > 1) return invalid('Blocks with different tags can’t be merged. Change their tags first.');
     const tag = rowTag(rows[0]);
-    // A work block needs an answer; a break, gym or food block may have none (P66, P74).
+    // A work or non-productive block needs an answer; a break, gym, food or time waste block may have none (P66, P74, P108).
     const text = answer?.trim() || null;
-    if (tag === 'work' && text === null) return invalid('Say what you did, or pick Break');
+    if (isWorkTag(tag) && text === null) return invalid('Say what you did, or pick Break');
     const name = text ?? BREAK_NAME;
     const { mergeId, ...moved } = this.db.transaction(() => this.combine(rows, name));
     return this.finish({ id: randomUUID(), blocks: rows, ...moved, dates: [date], madeMerges: [mergeId] }, `Merged ${rows.length} blocks into “${text ?? TAG_LABEL[tag]}”`);
@@ -226,7 +226,7 @@ export class BlockEditor {
   }
 
   /**
-   * Sets the blocks' tag (P66, P74). Answers stay; a break without an answer of its own that becomes work isn't
+   * Sets the blocks' tag (P66, P74, P108). Answers stay; a break without an answer of its own that becomes work isn't
    * accounted for any more, and an unanswered block that becomes a break is.
    */
   tag(ids: string[], tag: Tag): EditResult {
@@ -234,13 +234,14 @@ export class BlockEditor {
     if (!Array.isArray(rows)) return rows;
     const list = `IN (${marks(rows.length)})`;
     const rowIds = rows.map((r) => r.id);
-    if (tag !== 'work') {
+    const stored = storedTag(tag);
+    if (stored.kind === 'break') {
       // P75: a break has no efficiency, so a rating doesn't linger to come back if it's tagged Work again.
-      this.db.run(`UPDATE sessions SET kind = 'break', tag = ?, name = COALESCE(name, ?), efficiency = NULL WHERE id ${list}`, tag === 'break' ? null : tag, BREAK_NAME, ...rowIds);
+      this.db.run(`UPDATE sessions SET kind = 'break', tag = ?, name = COALESCE(name, ?), efficiency = NULL WHERE id ${list}`, stored.tag, BREAK_NAME, ...rowIds);
     } else {
-      this.db.run(`UPDATE sessions SET name = CASE WHEN kind = 'break' AND name = ? THEN NULL ELSE name END, kind = 'open', tag = NULL WHERE id ${list}`, BREAK_NAME, ...rowIds);
+      this.db.run(`UPDATE sessions SET name = CASE WHEN kind = 'break' AND name = ? THEN NULL ELSE name END, kind = 'open', tag = ? WHERE id ${list}`, BREAK_NAME, stored.tag, ...rowIds);
     }
-    const as: Record<Tag, string> = { work: 'work', break: 'a break', gym: 'gym', food: 'food' };
+    const as: Record<Tag, string> = { work: 'work', nonprod: 'non-productive work', waste: 'time waste', break: 'a break', gym: 'gym', food: 'food' };
     const message = rows.length === 1 ? `“${answerOf(rows[0])}” is now ${as[tag]}` : `Tagged ${rows.length} blocks ${TAG_LABEL[tag]}`;
     return this.finish({ id: randomUUID(), blocks: rows, segments: [], flags: [], dates: [...new Set(rows.map((r) => dateKey(r.started_ms as number)))] }, message);
   }
@@ -249,7 +250,7 @@ export class BlockEditor {
   rate(ids: string[], efficiency: Efficiency | null): EditResult {
     const rows = this.load(ids);
     if (!Array.isArray(rows)) return rows;
-    if (rows.some((r) => rowTag(r) !== 'work')) return invalid('Only work blocks have an efficiency');
+    if (rows.some((r) => !isWorkTag(rowTag(r)))) return invalid('Only work blocks have an efficiency');
     this.db.run(`UPDATE sessions SET efficiency = ? WHERE id IN (${marks(rows.length)})`, efficiency, ...rows.map((r) => r.id));
     const what = efficiency === null ? 'not rated' : `${efficiency}% efficient`;
     const message = rows.length === 1 ? `“${answerOf(rows[0])}” is ${what}` : `${rows.length} blocks are ${what}`;

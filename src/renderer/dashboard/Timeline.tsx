@@ -4,7 +4,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { appRuns, appSlot, type DaySummary } from '../../core/aggregate';
 import { fmtDuration, fmtTime } from '../../core/format';
-import { TAG_LABEL, type Tag } from '../../core/types';
+import { isWorkTag, TAG_LABEL, type Tag } from '../../core/types';
 import { CAT_COLOR, CAT_LABEL } from './parts';
 
 export const AWAY_LABEL: Record<string, string> = {
@@ -37,9 +37,11 @@ interface Tip {
   lines: string[];
 }
 
-/** Each tag's colour (P67, P74); work, gym and food follow Settings. */
+/** Each tag's colour (P67, P74, P108); all but Break follow Settings. */
 export const TAG_COLOR: Record<Tag, string> = {
   work: 'var(--color-work)',
+  nonprod: 'var(--color-nonprod)',
+  waste: 'var(--color-waste)',
   break: 'var(--color-break)',
   gym: 'var(--color-gym)',
   food: 'var(--color-food)',
@@ -47,7 +49,7 @@ export const TAG_COLOR: Record<Tag, string> = {
 
 /** The colour a block gets everywhere (P67, P74): its tag's colour; a work block not accounted for is grey. */
 export function blockColor(x: { tag: Tag; name: string | null }): string {
-  return x.tag === 'work' && !x.name ? 'var(--color-open)' : TAG_COLOR[x.tag];
+  return isWorkTag(x.tag) && !x.name ? 'var(--color-open)' : TAG_COLOR[x.tag];
 }
 
 /** What a block was spent on, as shown everywhere (P60, P66, P74). A break without an answer of its own reads its tag. */

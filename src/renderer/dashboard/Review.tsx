@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DaySummary } from '../../core/aggregate';
 import { fmtDuration, fmtTime } from '../../core/format';
 import type { Kpi, ReviewItem } from '../../core/review';
-import type { Tag } from '../../core/types';
+import { isWorkTag, type Tag } from '../../core/types';
 import { AnswerInput, Btn, inputCls, WrapInput } from '../ui/controls';
 import { Timeline } from './Timeline';
 import { TimeSplit } from './TimeSplit';
@@ -91,6 +91,7 @@ function MiniStats({ s }: { s: DaySummary }) {
     // P75: the user's own rating, with the effective time under it.
     ['Efficiency', pct(s.efficiency), effSub(s.ratedSec, s.effectiveSec)],
     ['Break', dur(s.breakSec)],
+    ['Time waste', dur(s.wasteSec)], // P108
     ['Distracting', dur(s.distractingSec)],
   ];
   const tone = s.window === null ? undefined : s.goalMet ? 'text-green' : 'text-red';
@@ -102,7 +103,7 @@ function MiniStats({ s }: { s: DaySummary }) {
           {dur(s.productiveSec)}/{dur(s.goalSec)}
         </div>
       </div>
-      <div className="grid grid-cols-5 gap-x-3">
+      <div className="grid grid-cols-6 gap-x-3">
         {items.map(([k, v, sub]) => (
           <div key={k} className="min-w-0">
             <div className="section-label mb-1 truncate">{k}</div>
@@ -139,9 +140,9 @@ function Leftovers({ s, onChanged }: { s: DaySummary; onChanged: () => Promise<v
 function LeftoverRow({ id, startMs, endMs, sec, onChanged }: { id: string; startMs: number; endMs: number; sec: number; onChanged: () => Promise<void> }) {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
-  // Save makes it a work block; Break a break, keeping any typed text (P66).
+  // Each button saves with its tag (P108), keeping any typed text (P66); Save makes it a work block.
   const save = async (tag: Tag) => {
-    if (tag === 'work' && !text.trim()) return setError('Say what you did, or pick Break');
+    if (isWorkTag(tag) && !text.trim()) return setError('Say what you did, or pick Break');
     const r = await window.spyder.answerBlocks([{ id, answer: text.trim() || null, tag }]);
     if ('error' in r) return setError(r.message);
     await onChanged();
@@ -157,6 +158,12 @@ function LeftoverRow({ id, startMs, endMs, sec, onChanged }: { id: string; start
         </div>
         <Btn variant="primary" disabled={!text.trim()} onClick={() => void save('work')}>
           Save
+        </Btn>
+        <Btn data-testid="leftover-nonprod" disabled={!text.trim()} onClick={() => void save('nonprod')}>
+          Non-productive
+        </Btn>
+        <Btn data-testid="leftover-waste" onClick={() => void save('waste')}>
+          Time waste
         </Btn>
         <Btn data-testid="leftover-break" onClick={() => void save('break')}>
           Break

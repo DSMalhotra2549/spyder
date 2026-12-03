@@ -10,6 +10,7 @@ import { addDays, dateKey, dayStartFromKey, workWindow } from '../core/schedule'
 import type { Settings } from '../core/settings';
 import { streak } from '../core/streaks';
 import { relabelFirefox } from '../core/titlePatterns';
+import { TAG_LABEL, tagOf } from '../core/types';
 import type { Db } from './db/db';
 import * as repo from './db/repo';
 import { summaryFor } from './report';
@@ -106,8 +107,8 @@ export function buildSheets(db: Db, from: string, to: string, nowMs: number, set
         dateKey(s.started_ms),
         s.started_ms,
         s.ended_ms,
-        s.tag ?? s.kind, // P74: gym / food are breaks
-        s.name === 'Break' && s.tag ? s.tag[0].toUpperCase() + s.tag.slice(1) : (s.name ?? (s.kind === 'break' ? 'Break' : '(unlabelled)')),
+        s.tag ?? s.kind, // P74, P108: gym / food / waste are breaks, nonprod is work
+        s.name === 'Break' && s.tag ? TAG_LABEL[tagOf(s)] : (s.name ?? (s.kind === 'break' ? 'Break' : '(unlabelled)')),
         s.pname,
         s.planned_sec === null ? null : minutes(s.planned_sec),
         ...dur(actual),
@@ -188,7 +189,9 @@ export function buildSheets(db: Db, from: string, to: string, nowMs: number, set
       ...durCols('Scheduled'),
       ...durCols('Work'),
       ...durCols('Productive'),
+      ...durCols('Non-productive'), // P108
       ...durCols('Break'),
+      ...durCols('Time waste'), // P108
       ...durCols('Distracting'),
       col('Score %', 'int', 9),
       col('Efficiency %', 'int', 12), // P75
@@ -203,7 +206,9 @@ export function buildSheets(db: Db, from: string, to: string, nowMs: number, set
         ...dur(s.scheduledSec),
         ...dur(s.workSec),
         ...dur(s.productiveSec),
+        ...dur(s.nonProductiveSec),
         ...dur(s.breakSec),
+        ...dur(s.wasteSec),
         ...dur(s.distractingSec),
         s.score === null ? null : Math.round(s.score * 100),
         s.efficiency === null ? null : Math.round(s.efficiency * 100),

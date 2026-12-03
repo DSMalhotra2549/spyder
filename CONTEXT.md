@@ -61,11 +61,19 @@ One of several things done in a block, added with `+` in the answer box. A block
 _Avoid_: subtask, item
 
 **Tag**:
-Whether a block is Work, Break, Gym or Food. Every block has exactly one tag, set apart from its answer and changeable after the fact. Gym and Food are kinds of break: their time counts as break time (P74).
+Whether a block is Work, Non-productive work, Time waste, Break, Gym or Food. Every block has exactly one tag, set apart from its answer and changeable after the fact. Gym and Food are kinds of break: their time counts as break time (P74). Time waste is neither work nor break (P108).
 _Avoid_: kind, type, category (categories are for activity)
 
 **Work block**:
-A block tagged Work. Its time is work time.
+A block tagged Work or Non-productive work. Its time is work time.
+
+**Non-productive work**:
+Work that had to be done but didn't move the user's goals forward (P108). It counts as work time and can be rated, but never as productive time.
+_Avoid_: busywork, admin
+
+**Time waste**:
+A block the user says was wasted (P108). It isn't work time or break time; it's counted on its own, against the day. Without an answer of its own it reads "Time waste".
+_Avoid_: wasted break, slacking
 
 **Break block**:
 A block tagged Break, Gym or Food. It may have an answer (e.g. "took a nap") or none, in which case it reads its tag ("Break", "Gym", "Food"). It isn't work time.
@@ -139,7 +147,7 @@ _Avoid_: block, alert
 Time in blocks that aren't break blocks, including blocks not yet accounted for.
 
 **Productive time**:
-Work time minus distraction time.
+Work time minus distraction time and minus non-productive work (P108).
 _Avoid_: focus time, deep work
 
 **Daily goal**:

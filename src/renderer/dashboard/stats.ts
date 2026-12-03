@@ -12,6 +12,9 @@ export function statTexts(s: DaySummary, streak: number) {
   return {
     work: dur(s.workSec),
     workSub: s.breakSec > 0 ? `${dur(s.breakSec)} break` : 'no breaks',
+    // P108: time waste, with the work time that wasn't productive under it.
+    waste: dur(s.wasteSec),
+    wasteSub: s.nonProductiveSec > 0 ? `${dur(s.nonProductiveSec)} non-productive work` : 'no non-productive work',
     productive: dur(s.productiveSec),
     productiveSub: `of ${dur(s.goalSec)} goal${s.goalMet ? ' · met' : ''}`,
     // P75: rated work time weighted by its rating.
@@ -41,5 +44,8 @@ export function rangeTexts(days: DayLite[]) {
     efficiency: pct(r.efficiency),
     efficiencySub: effSub(r.ratedSec, r.effectiveSec),
     goals: `${r.goalsHit}/${r.goalDays}`,
+    // P108: time waste across the range, per tracked day.
+    waste: dur(r.wasteSec),
+    wasteSub: tracked > 0 ? `${dur(Math.round(r.wasteSec / tracked))} a day` : 'no days tracked',
   };
 }

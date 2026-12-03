@@ -28,6 +28,7 @@ import { dur, pct, rangeTexts } from './stats';
 export const STACK_COLOR: Record<keyof DayStacks, string> = {
   ...CAT_COLOR,
   break: 'var(--color-break)',
+  waste: 'var(--color-waste)',
   away: 'var(--color-away)',
 };
 export const STACK_LABEL: Record<keyof DayStacks, string> = {
@@ -36,6 +37,7 @@ export const STACK_LABEL: Record<keyof DayStacks, string> = {
   uncategorized: 'Uncategorized',
   distracting: 'Distracting',
   break: 'Break',
+  waste: 'Time waste',
   away: 'Away',
 };
 
@@ -43,11 +45,12 @@ export const STACK_LABEL: Record<keyof DayStacks, string> = {
 export function RangeStats({ vm }: { vm: RangeVM }) {
   const t = rangeTexts(vm.days);
   return (
-    <StatStrip cols={5}>
+    <StatStrip cols={6}>
       <StatCell label="Productive" id="range-productive" icon={statIcon('target', 'icon-range-productive')} value={t.productive} sub={t.productiveSub} />
       <StatCell label="Work" id="range-work" icon={statIcon('briefcase', 'icon-range-work')} value={t.work} sub={t.workSub} />
       <StatCell label="Avg day score" id="range-score" icon={statIcon('star', 'icon-range-score')} value={t.score} sub="scheduled days" />
       <StatCell label="Efficiency" id="range-efficiency" icon={statIcon('gauge', 'icon-range-efficiency')} value={t.efficiency} sub={t.efficiencySub} />
+      <StatCell label="Time waste" id="range-waste" icon={statIcon('hourglass', 'icon-range-waste')} value={t.waste} sub={t.wasteSub} />
       <StatCell label="Goals hit" id="range-goals" icon={statIcon('check', 'icon-range-goals')} value={t.goals} sub={`streak ${vm.streak} ${vm.streak === 1 ? 'day' : 'days'}`} />
     </StatStrip>
   );

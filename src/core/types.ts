@@ -3,14 +3,22 @@ import type { Settings } from './settings';
 
 export type Kind = 'planned' | 'timed' | 'open' | 'break';
 /**
- * P66, P74: a block's tag, apart from its answer. Work is kind 'open'; Break, Gym and Food are kind 'break' (they
- * count as break time), with Gym and Food named in `sessions.tag`.
+ * P66, P74, P108: a block's tag, apart from its answer. Work and Non-productive work are kind 'open' (work time);
+ * Break, Gym, Food and Time waste are kind 'break' (not work time). `sessions.tag` names every tag but Work and Break.
  */
-export type Tag = 'work' | 'break' | 'gym' | 'food';
-export const TAGS: Tag[] = ['work', 'break', 'gym', 'food'];
-export const TAG_LABEL: Record<Tag, string> = { work: 'Work', break: 'Break', gym: 'Gym', food: 'Food' };
+export type Tag = 'work' | 'nonprod' | 'waste' | 'break' | 'gym' | 'food';
+export const TAGS: Tag[] = ['work', 'nonprod', 'waste', 'break', 'gym', 'food'];
+export const TAG_LABEL: Record<Tag, string> = { work: 'Work', nonprod: 'Non-productive work', waste: 'Time waste', break: 'Break', gym: 'Gym', food: 'Food' };
+/** P108: Work and Non-productive work are work time: they need an answer and can be rated. */
+export const isWorkTag = (t: Tag): boolean => t === 'work' || t === 'nonprod';
+/** How a tag is stored: `sessions.kind` and `sessions.tag`. */
+export const storedTag = (t: Tag): { kind: 'open' | 'break'; tag: string | null } => ({
+  kind: isWorkTag(t) ? 'open' : 'break',
+  tag: t === 'work' || t === 'break' ? null : t,
+});
 /** A block's tag from its stored kind and `sessions.tag`. */
-export const tagOf = (x: { kind: string; tag?: string | null }): Tag => (x.kind === 'break' ? ((x.tag as Tag | null | undefined) ?? 'break') : 'work');
+export const tagOf = (x: { kind: string; tag?: string | null }): Tag =>
+  x.kind === 'break' ? ((x.tag as Tag | null | undefined) ?? 'break') : x.tag === 'nonprod' ? 'nonprod' : 'work';
 /** P75: the user's own rating of a work block, picked in the prompt or on Today. */
 export const EFFICIENCIES = [25, 50, 75, 100] as const;
 export type Efficiency = (typeof EFFICIENCIES)[number];

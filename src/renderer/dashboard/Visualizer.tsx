@@ -416,6 +416,8 @@ function StarClock({ s, w, nowMs }: { s: DaySummary; w: WidgetPayload | null; no
           <Key color="var(--color-work)" label="Work" />
           <Key color="var(--color-open)" label="Not accounted for" />
           <Key color="var(--color-break)" label="Break" />
+          {tags.has('nonprod') && <Key color="var(--color-nonprod)" label="Non-productive" />}
+          {tags.has('waste') && <Key color="var(--color-waste)" label="Time waste" />}
           {tags.has('gym') && <Key color="var(--color-gym)" label="Gym" />}
           {tags.has('food') && <Key color="var(--color-food)" label="Food" />}
           <Key color="repeating-linear-gradient(45deg,#5E5E68 0 2px,transparent 2px 4px)" label="Untracked" />

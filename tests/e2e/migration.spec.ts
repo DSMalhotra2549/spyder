@@ -60,3 +60,32 @@ test('old sessions become one block each; away periods become blocks or untracke
     await s.close();
   }
 });
+
+test('migration 014 keeps existing tags and accepts Non-productive work and Time waste (P108)', () => {
+  const dir = freshDataDir();
+  const db = new Db(join(dir, 'spyder.db'));
+  const all = loadMigrationsFromDisk(join(ROOT, 'src/main/db/migrations'));
+  migrate(db, all.filter((m) => m.version <= 13), T(9));
+  const add = (id: string, kind: string, tag: string | null) => {
+    db.run(
+      `INSERT INTO sessions (id, kind, tag, name, status, started_ms, ended_ms, elapsed_sec, created_ms) VALUES (?, ?, ?, 'x', 'done', ?, ?, 900, 0)`,
+      id, kind, tag, T(10), T(10, 15),
+    );
+    db.run(`INSERT INTO segments (id, session_id, start_ms, end_ms, source) VALUES (?, ?, ?, ?, 'live')`, `g-${id}`, id, T(10), T(10, 15));
+  };
+  add('gym', 'break', 'gym');
+  add('work', 'open', null);
+  expect(() => add('early', 'open', 'nonprod')).toThrow();
+  migrate(db, all, T(9));
+  add('np', 'open', 'nonprod');
+  add('w', 'break', 'waste');
+  expect(() => add('bad', 'break', 'nap')).toThrow();
+  expect(db.all('SELECT id, tag FROM sessions ORDER BY id')).toEqual([
+    { id: 'gym', tag: 'gym' },
+    { id: 'np', tag: 'nonprod' },
+    { id: 'w', tag: 'waste' },
+    { id: 'work', tag: null },
+  ]);
+  expect(db.all('SELECT session_id FROM segments ORDER BY session_id').length).toBe(4);
+  db.close();
+});

@@ -5,7 +5,7 @@ import type { ActivityRow } from '../../core/merge';
 import type { DayOverride } from '../../core/schedule';
 import type { TitlePattern } from '../../core/titlePatterns';
 import type { ScheduleRow } from '../../core/settings';
-import type { Effect, Efficiency, EngineState, Heartbeat, Tag } from '../../core/types';
+import { isWorkTag, storedTag, type Effect, type Efficiency, type EngineState, type Heartbeat, type Tag } from '../../core/types';
 import type { Db, SqlValue } from './db';
 
 type DbEffect = Extract<Effect, { db: string }>;
@@ -83,8 +83,8 @@ export function insertEndedBlock(
   db.run(
     `INSERT INTO sessions (id, kind, tag, name, status, started_ms, ended_ms, elapsed_sec, end_reason, created_ms)
      VALUES (?, ?, ?, ?, 'done', ?, ?, ?, 'done', ?)`,
-    b.id, b.tag === 'work' ? 'open' : 'break', b.tag === 'gym' || b.tag === 'food' ? b.tag : null,
-    b.tag === 'work' ? b.name : (b.name ?? BREAK_NAME), b.startMs, b.endMs, Math.round((b.endMs - b.startMs) / 1000), b.createdMs,
+    b.id, storedTag(b.tag).kind, storedTag(b.tag).tag,
+    isWorkTag(b.tag) ? b.name : (b.name ?? BREAK_NAME), b.startMs, b.endMs, Math.round((b.endMs - b.startMs) / 1000), b.createdMs,
   );
   db.run(`INSERT INTO segments (id, session_id, start_ms, end_ms, source) VALUES (?, ?, ?, ?, 'live')`, b.segmentId, b.id, b.startMs, b.endMs);
 }
@@ -190,8 +190,8 @@ export function topApps(db: Db, startMs: number, endMs: number, limit = 3): stri
 }
 
 /**
- * One block's answer (P60, P66, P74): free text, or null for none (only a work block needs one). `tag` sets Work,
- * Break, Gym or Food; left out, the block keeps its tag.
+ * One block's answer (P60, P66, P74, P108): free text, or null for none (only a work or non-productive block needs
+ * one). `tag` sets its tag; left out, the block keeps its tag.
  */
 export interface BlockAnswer {
   id: string;
@@ -208,9 +208,10 @@ export function writeAnswers(db: Db, answers: { id: string; answer: string | nul
   db.transaction(() => {
     for (const a of answers) {
       if (a.efficiency !== undefined) db.run('UPDATE sessions SET efficiency = ? WHERE id = ?', a.efficiency, a.id);
+      const { kind, tag } = storedTag(a.tag);
       // P75: a break has no efficiency.
-      if (a.tag !== 'work') db.run(`UPDATE sessions SET kind = 'break', tag = ?, name = ?, efficiency = NULL WHERE id = ?`, a.tag === 'break' ? null : a.tag, a.answer ?? BREAK_NAME, a.id);
-      else db.run(`UPDATE sessions SET kind = 'open', tag = NULL, name = ? WHERE id = ?`, a.answer, a.id);
+      if (kind === 'break') db.run(`UPDATE sessions SET kind = 'break', tag = ?, name = ?, efficiency = NULL WHERE id = ?`, tag, a.answer ?? BREAK_NAME, a.id);
+      else db.run(`UPDATE sessions SET kind = 'open', tag = ?, name = ? WHERE id = ?`, tag, a.answer, a.id);
     }
   });
 }

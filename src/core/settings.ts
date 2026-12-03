@@ -19,6 +19,9 @@ export interface Settings {
   /** P74: the colours of gym and food blocks, #rrggbb. */
   gymColor: string;
   foodColor: string;
+  /** P108: the colours of non-productive work and time waste blocks, #rrggbb. */
+  nonprodColor: string;
+  wasteColor: string;
   /** P76: the loop runs from launch or wake until shutdown or sleep, whatever the work hours (on by default, P82). */
   trackFromStartup: boolean;
   /** P82: the bar's percent cell shows the workday % or the goal %. */
@@ -54,6 +57,8 @@ export const DEFAULT_SETTINGS: Settings = {
   workColor: '#3fb27f',
   gymColor: '#e8853d',
   foodColor: '#d9669b',
+  nonprodColor: '#c9a93a',
+  wasteColor: '#c2414b',
   trackFromStartup: true,
   barPercent: 'goal',
   font: 'system',
@@ -117,7 +122,7 @@ export function cleanSettings(partial: Record<string, unknown>): Partial<Setting
       if (ENUMS[key]!.includes(v)) out[k] = v;
     } else if (key === 'widgetPos') {
       if (v === null || (typeof v === 'object' && typeof (v as { x: unknown }).x === 'number' && typeof (v as { y: unknown }).y === 'number')) out[k] = v;
-    } else if (key === 'workColor' || key === 'gymColor' || key === 'foodColor') {
+    } else if (key === 'workColor' || key === 'gymColor' || key === 'foodColor' || key === 'nonprodColor' || key === 'wasteColor') {
       if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k] = v.toLowerCase();
     } else if (key === 'accentColor') {
       if (v === null) out[k] = null;

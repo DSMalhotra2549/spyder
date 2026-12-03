@@ -7,7 +7,7 @@ import { fmtDuration, fmtTime } from '../../core/format';
 import type { DayVM } from '../../core/review';
 import { QUALITY_LABEL } from '../../core/sleep';
 import { splitTasks } from '../../core/tasks';
-import { EFFICIENCIES, TAG_LABEL, TAGS, type Efficiency, type EngineError, type Tag } from '../../core/types';
+import { EFFICIENCIES, isWorkTag, TAG_LABEL, TAGS, type Efficiency, type EngineError, type Tag } from '../../core/types';
 import type { EditResult, Ok } from '../../preload/api';
 import { AnswerInput, Btn } from '../ui/controls';
 import { answerText, AppSwatch, appColor, blockColor, ownAnswer, TAG_COLOR, Timeline, useAppColors } from './Timeline';
@@ -92,12 +92,12 @@ function SectionHead({ title, right, children }: { title: string; right?: ReactN
 
 // ---- stat row --------------------------------------------------------------------------
 
-/** P80: productive vs goal (with a thin bar) is the headline; then work, efficiency (P75), streak. Day score is on Review, Week and Month. */
+/** P80: productive vs goal (with a thin bar) is the headline; then work, efficiency (P75), time waste (P108), streak. Day score is on Review, Week and Month. */
 function StatRow({ vm, t }: { vm: DayVM; t: ReturnType<typeof statTexts> }) {
   const s = vm.summary;
   const frac = s.goalSec > 0 ? Math.min(1, s.productiveSec / s.goalSec) : 0;
   return (
-    <StatStrip cols={vm.sleep ? 5 : 4}>
+    <StatStrip cols={vm.sleep ? 6 : 5}>
       <StatCell label="Productive" id="stat-productive" icon={statIcon('target', 'icon-productive')} value={t.productive} sub={t.productiveSub} tone={s.goalMet ? 'green' : undefined}>
         <div className="mt-2.5 h-1.5 overflow-hidden rounded-pill bg-text/10">
           <div className={clsx('h-full rounded-pill', s.goalMet ? 'bg-green' : 'bg-productive')} style={{ width: `${frac * 100}%` }} />
@@ -105,6 +105,7 @@ function StatRow({ vm, t }: { vm: DayVM; t: ReturnType<typeof statTexts> }) {
       </StatCell>
       <StatCell label="Work" id="stat-work" icon={statIcon('briefcase', 'icon-work')} value={t.work} sub={t.workSub} />
       <StatCell label="Efficiency" id="stat-efficiency" icon={statIcon('gauge', 'icon-efficiency')} value={t.efficiency} sub={t.efficiencySub} />
+      <StatCell label="Time waste" id="stat-waste" icon={statIcon('hourglass', 'icon-waste')} value={t.waste} sub={t.wasteSub} />
       {/* The flame is lit (orange) while the streak is alive. */}
       <StatCell label="Streak" id="stat-streak" icon={statIcon('flame', 'icon-streak', vm.streak > 0 ? 'text-orange' : undefined)} value={t.streak} sub="goal met in a row" />
       {/* P106: the night that ended this day, once the sleep card is answered. */}
@@ -125,13 +126,16 @@ function StatRow({ vm, t }: { vm: DayVM; t: ReturnType<typeof statTexts> }) {
 
 const span = (a: number, b: number | null, running = false) => `${fmtTime(a)}–${running ? 'now' : b !== null ? fmtTime(b) : ''}`;
 
+/** P108: the tag dropdown's narrower names, where the full one doesn't fit. */
+const TAG_SHORT: Partial<Record<Tag, string>> = { nonprod: 'Non-prod', waste: 'Waste' };
+
 /** Why the chosen blocks can't be merged, or null when they can. */
 function mergeProblem(chosen: SessionLine[], log: LogEntry[]): string | null {
   if (chosen.length < 2) return 'Pick at least two blocks';
   if (chosen.some((x) => x.running)) return 'The running block can’t be edited until it ends';
   if (!neighbours(log, chosen.map((x) => x.id))) return 'Only blocks next to each other can be merged';
   const tags = new Set(chosen.map((x) => x.tag));
-  if (tags.has('work') && tags.size > 1) return 'A break can’t be merged with work blocks. Change their tags first.';
+  if ([...tags].some(isWorkTag) && [...tags].some((t) => !isWorkTag(t))) return 'A break can’t be merged with work blocks. Change their tags first.';
   if (tags.size > 1) return 'Blocks with different tags can’t be merged. Change their tags first.';
   return null;
 }
@@ -249,7 +253,7 @@ function BlockLog({ vm, reload, picked, onPick }: { vm: DayVM; reload: () => Pro
               value={null}
               onChange={(t) => void window.spyder.tagBlocks(chosen.map((x) => x.id), t).then(after)}
             />
-            {chosen.every((x) => x.tag === 'work') && (
+            {chosen.every((x) => isWorkTag(x.tag)) && (
               <EfficiencySelect
                 testId="rate-selected"
                 label="Rate the selected blocks"
@@ -545,7 +549,7 @@ function BlockRow({
       <span data-testid="block-dur" className="w-[64px] shrink-0 text-right tabular">
         {dur(x.daySec)}
       </span>
-      {x.tag === 'work' ? (
+      {isWorkTag(x.tag) ? (
         <EfficiencySelect testId="block-efficiency" label={`Efficiency of ${text}`} value={x.efficiency} disabled={x.running} onChange={onRate} />
       ) : (
         <span className="w-[64px] shrink-0" />
@@ -601,7 +605,7 @@ function EditRow({
   const [text, setText] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const save = async (tag?: Tag) => {
-    if ((tag ?? current) === 'work' && !text.trim()) return setError('Say what you did, or pick Break');
+    if (isWorkTag(tag ?? current) && !text.trim()) return setError('Say what you did, or pick Break');
     setError(await submit(text.trim() || null, tag));
   };
   return (
@@ -750,7 +754,7 @@ function TagSelect({
         className={clsx(
           'h-7 cursor-pointer appearance-none rounded-control border bg-transparent pr-6 text-[12px] outline-none focus-visible:border-accent',
           'disabled:cursor-default disabled:opacity-50',
-          value ? 'w-[80px] border-transparent pl-6 text-muted enabled:hover:border-border enabled:hover:bg-surface-2 enabled:hover:text-text' : 'border-border pl-2.5 text-text hover:bg-surface-2',
+          value ? 'w-[92px] border-transparent pl-6 text-muted enabled:hover:border-border enabled:hover:bg-surface-2 enabled:hover:text-text' : 'border-border pl-2.5 text-text hover:bg-surface-2',
         )}
       >
         {value === null && (
@@ -760,7 +764,7 @@ function TagSelect({
         )}
         {TAGS.map((t) => (
           <option key={t} value={t}>
-            {TAG_LABEL[t]}
+            {TAG_SHORT[t] ?? TAG_LABEL[t]}
           </option>
         ))}
       </select>
@@ -844,7 +848,7 @@ function useAppTrack() {
   return [on ?? false, set] as const;
 }
 
-/** P80: names match the block log; Gym and Food only on days that have them. */
+/** P80, P108: names match the block log; Non-productive, Time waste, Gym and Food only on days that have them. */
 function TimelineLegend({ s }: { s: DayVM['summary'] }) {
   const has = (t: Tag) => s.sessions.some((x) => x.tag === t);
   const item = (swatch: ReactNode, label: string) => (
@@ -858,6 +862,8 @@ function TimelineLegend({ s }: { s: DayVM['summary'] }) {
       {item(<span className="h-2 w-2 rounded-[2px] bg-work" />, 'Work')}
       {item(<span className="h-2 w-2 rounded-[2px] bg-open" />, 'Not accounted for')}
       {item(<span className="h-2 w-2 rounded-[2px] bg-break/50" />, 'Break')}
+      {has('nonprod') && item(<span className="h-2 w-2 rounded-[2px] bg-nonprod" />, 'Non-productive')}
+      {has('waste') && item(<span className="h-2 w-2 rounded-[2px] bg-waste/50" />, 'Time waste')}
       {has('gym') && item(<span className="h-2 w-2 rounded-[2px] bg-gym/50" />, 'Gym')}
       {has('food') && item(<span className="h-2 w-2 rounded-[2px] bg-food/50" />, 'Food')}
       {item(<span className="hatch h-2 w-2 rounded-[2px]" />, 'Untracked')}

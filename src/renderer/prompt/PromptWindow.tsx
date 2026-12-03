@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { fmtTime } from '../../core/format';
 import type { AccountBlockVM, AccountVM, ImprovesVM, ReflectVM, ReminderVM, SleepVM } from '../../core/promptView';
 import { QUALITY_LABEL, SLEEP_QUALITIES, type SleepQuality } from '../../core/sleep';
-import type { Efficiency, EngineError, Tag } from '../../core/types';
+import { isWorkTag, type Efficiency, type EngineError, type Tag } from '../../core/types';
 import type { BlockAnswer, Ok, PromptWindowState } from '../../preload/api';
 import { dur } from '../dashboard/stats';
 import { applyGlassTint, CategoryButtons, Segmented } from '../dashboard/parts';
@@ -80,10 +80,17 @@ function BlockLine({ b, right }: { b: AccountBlockVM; right?: ReactNode }) {
 }
 
 /**
- * A row's answer in "Each separately": text, whether it's a break (P66: a break may have text too), and its
- * efficiency (P75, work only).
+ * A row's answer in "Each separately": text, its tag (P66, P108: any tag may have text too), and its efficiency
+ * (P75, work and non-productive work only).
  */
-type RowAnswer = { text: string; isBreak: boolean; efficiency: Efficiency | null };
+type RowAnswer = { text: string; tag: Tag; efficiency: Efficiency | null };
+
+/** P108: the prompt's tags besides Work, one button each; Gym and Food are set on Today (P74). */
+const OTHER_TAGS: { tag: Tag; label: string; short: string }[] = [
+  { tag: 'nonprod', label: 'Non-productive', short: 'Non-prod' },
+  { tag: 'waste', label: 'Time waste', short: 'Waste' },
+  { tag: 'break', label: 'Break', short: 'Break' },
+];
 
 /** "What did you do?" for every ended, unanswered block of today (P60). */
 function AccountCard({ p }: { p: AccountVM }) {
@@ -98,20 +105,20 @@ function AccountCard({ p }: { p: AccountVM }) {
     if (!answers.length) return setError(NEED);
     setError(errText(await window.spyder.answerBlocks(answers)));
   };
-  // Save makes work blocks, with the efficiency if one is picked (P75); Break makes breaks, keeping any typed text (P66).
+  // Each button saves with its tag (P108), keeping any typed text (P66); work and non-productive work need text and keep the efficiency (P75).
   const all = (answer: string, tag: Tag) => {
-    if (tag === 'work' && !answer.trim()) return setError(NEED);
-    void send(p.blocks.map((b) => ({ id: b.id, answer: answer.trim() || null, tag, ...(tag === 'work' && efficiency !== null && { efficiency }) })));
+    if (isWorkTag(tag) && !answer.trim()) return setError(NEED);
+    void send(p.blocks.map((b) => ({ id: b.id, answer: answer.trim() || null, tag, ...(isWorkTag(tag) && efficiency !== null && { efficiency }) })));
   };
-  const row = (id: string): RowAnswer => rows[id] ?? { text: '', isBreak: false, efficiency: null };
+  const row = (id: string): RowAnswer => rows[id] ?? { text: '', tag: 'work', efficiency: null };
   const setRow = (id: string, r: Partial<RowAnswer>) => setRows((all) => ({ ...all, [id]: { ...row(id), ...r } }));
   // Rows left empty stay pending for later.
   const saveEach = () =>
     void send(
       p.blocks.flatMap((b): BlockAnswer[] => {
         const r = row(b.id);
-        if (r.isBreak) return [{ id: b.id, answer: r.text.trim() || null, tag: 'break' }];
-        return r.text.trim() ? [{ id: b.id, answer: r.text, tag: 'work', ...(r.efficiency !== null && { efficiency: r.efficiency }) }] : [];
+        if (!isWorkTag(r.tag)) return [{ id: b.id, answer: r.text.trim() || null, tag: r.tag }];
+        return r.text.trim() ? [{ id: b.id, answer: r.text, tag: r.tag, ...(r.efficiency !== null && { efficiency: r.efficiency }) }] : [];
       }),
     );
 
@@ -149,11 +156,13 @@ function AccountCard({ p }: { p: AccountVM }) {
           <EfficiencyPicker label="Efficiency" value={efficiency} onChange={setEfficiency} testId="account-efficiency" />
           <div className="flex flex-wrap items-center gap-2">
             <Btn pill variant="primary" data-testid="account-save" onClick={() => all(text, 'work')}>
-              Save
+              Work
             </Btn>
-            <Btn pill data-testid="account-break" onClick={() => all(text, 'break')}>
-              Break
-            </Btn>
+            {OTHER_TAGS.map((t) => (
+              <Btn key={t.tag} pill data-testid={`account-${t.tag}`} onClick={() => all(text, t.tag)}>
+                {t.label}
+              </Btn>
+            ))}
             {p.lastAnswer && (
               <Btn pill variant="ghost" data-testid="account-same" title="Same as last" onClick={() => all(p.lastAnswer ?? '', 'work')}>
                 <span className="max-w-[180px] truncate">Same: {p.lastAnswer}</span>
@@ -169,7 +178,7 @@ function AccountCard({ p }: { p: AccountVM }) {
                 <BlockLine
                   b={b}
                   right={
-                    !row(b.id).isBreak && (
+                    isWorkTag(row(b.id).tag) && (
                       <EfficiencyPicker value={row(b.id).efficiency} onChange={(e) => setRow(b.id, { efficiency: e })} testId="account-row-efficiency" />
                     )
                   }
@@ -178,14 +187,19 @@ function AccountCard({ p }: { p: AccountVM }) {
                   <div className="min-w-0 flex-1">
                     <AnswerInput value={row(b.id).text} onChange={(v) => setRow(b.id, { text: v })} onEnter={saveEach} autoFocus={i === 0} />
                   </div>
-                  <Btn
-                    size="sm"
-                    variant={row(b.id).isBreak ? 'outline' : 'secondary'}
-                    data-testid="account-row-break"
-                    onClick={() => setRow(b.id, { isBreak: !row(b.id).isBreak })}
-                  >
-                    Break
-                  </Btn>
+                  {/* P108: one toggle per tag; none picked is Work. */}
+                  {OTHER_TAGS.map((t) => (
+                    <Btn
+                      key={t.tag}
+                      size="sm"
+                      variant={row(b.id).tag === t.tag ? 'outline' : 'secondary'}
+                      data-testid={`account-row-${t.tag}`}
+                      title={t.label}
+                      onClick={() => setRow(b.id, { tag: row(b.id).tag === t.tag ? 'work' : t.tag })}
+                    >
+                      {t.short}
+                    </Btn>
+                  ))}
                 </div>
               </div>
             ))}

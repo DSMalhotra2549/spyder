@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alikeRuns, appKey, appRuns, appSlot, dayLog, daySummary, gaps, neighbours, timeSplit, type DayActivity, type DayData, type DaySession, type LogEntry } from './aggregate';
+import { alikeRuns, appKey, appRuns, appSlot, dayLog, daySummary, gaps, neighbours, rated, timeSplit, type DayActivity, type DayData, type DaySession, type LogEntry } from './aggregate';
 import type { Rule } from './categorize';
 import { DEFAULT_RULES } from './defaults';
 import { leftovers } from './review';
@@ -298,7 +298,9 @@ describe('gym and food (P74)', () => {
       ({ id, kind, tag, name: kind === 'break' ? 'Break' : 'x', daySec, running: false }) as never;
     const split = timeSplit({
       workSec: 3600,
+      nonProductiveSec: 0,
       breakSec: 3000,
+      wasteSec: 0,
       untrackedSec: 0,
       sessions: [line('w', 'open', 'work', 3600), line('b', 'break', 'break', 600), line('g', 'break', 'gym', 1800), line('f', 'break', 'food', 600)],
     });
@@ -322,6 +324,44 @@ describe('gym and food (P74)', () => {
     const s = daySummary('2026-11-24', d, rules, S);
     expect(s.sessions.filter((x) => x.kind === 'break').every((x) => x.tag === 'food')).toBe(true);
     expect(s.sessions.filter((x) => x.kind !== 'break').every((x) => x.tag === 'work')).toBe(true);
+  });
+});
+
+describe('non-productive work and time waste (P108)', () => {
+  const d = fixture();
+  // B (Coding, 140 min, 10 min of it on YouTube) is non-productive work; C (the 30 min break) is time waste.
+  d.sessions = d.sessions.map((s) => (s.id === 'B' ? { ...s, tag: 'nonprod' } : s.id === 'C' ? { ...s, tag: 'waste' } : s));
+  const s = daySummary('2026-11-24', d, rules, S);
+
+  it('non-productive work is work time but never productive time', () => {
+    expect(s.workSec).toBe(305 * 60);
+    expect(s.nonProductiveSec).toBe(140 * 60);
+    expect(s.distractingSec).toBe(20 * 60);
+    // 305 work − 20 distracting − (140 non-productive − its 10 distracting, already taken off).
+    expect(s.productiveSec).toBe(155 * 60);
+    expect(s.sessions.find((x) => x.id === 'B')?.tag).toBe('nonprod');
+  });
+
+  it('time waste is neither work nor break', () => {
+    expect(s.wasteSec).toBe(30 * 60);
+    expect(s.breakSec).toBe(15 * 60); // only the away break
+    expect(s.sessions.find((x) => x.id === 'C')?.tag).toBe('waste');
+  });
+
+  it('both get their own slices of where the day went', () => {
+    const keys = timeSplit(s).map((p) => p.key);
+    expect(keys).toContain('nonprod');
+    expect(keys).toContain('waste');
+    expect(timeSplit(s).find((p) => p.key === 'nonprod')?.sec).toBe(140 * 60);
+    expect(timeSplit(s).find((p) => p.key === 'waste')?.sec).toBe(30 * 60);
+  });
+
+  it('non-productive work can be rated, time waste can not', () => {
+    const lines = [
+      { tag: 'nonprod' as const, efficiency: 50, daySec: 3600 },
+      { tag: 'waste' as const, efficiency: 100, daySec: 3600 },
+    ];
+    expect(rated(lines)).toEqual({ ratedSec: 3600, effectiveSec: 1800 });
   });
 });
 

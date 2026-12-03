@@ -10,6 +10,8 @@ export interface DayStacks {
   distracting: number;
   uncategorized: number;
   break: number;
+  /** P108: Time waste blocks. */
+  waste: number;
   away: number;
 }
 
@@ -22,6 +24,8 @@ export interface DayLite {
   workSec: number;
   productiveSec: number;
   distractingSec: number;
+  /** P108: time in Time waste blocks. */
+  wasteSec: number;
   score: number | null;
   /** P75: rated work time and that time weighted by its rating. */
   ratedSec: number;
@@ -32,7 +36,7 @@ export interface DayLite {
   apps: AppRow[];
 }
 
-export const STACK_KEYS = ['productive', 'neutral', 'uncategorized', 'distracting', 'break', 'away'] as const;
+export const STACK_KEYS = ['productive', 'neutral', 'uncategorized', 'distracting', 'break', 'waste', 'away'] as const;
 
 export function stacksOf(s: DaySummary): DayStacks {
   const w = s.workByCategory;
@@ -43,6 +47,7 @@ export function stacksOf(s: DaySummary): DayStacks {
     distracting: w.distracting,
     uncategorized: w.uncategorized,
     break: s.breakSec,
+    waste: s.wasteSec,
     away: s.notWorkingSec + s.awayPendingSec,
   };
 }
@@ -58,6 +63,7 @@ export function dayLite(s: DaySummary, today: string): DayLite {
     workSec: s.workSec,
     productiveSec: s.productiveSec,
     distractingSec: s.distractingSec,
+    wasteSec: s.wasteSec,
     score: s.score,
     ratedSec: s.ratedSec,
     effectiveSec: s.effectiveSec,
@@ -74,6 +80,8 @@ export const dayEfficiency = (d: Pick<DayLite, 'ratedSec' | 'effectiveSec'>) => 
 export interface RangeStats {
   workSec: number;
   productiveSec: number;
+  /** P108: time in Time waste blocks across the range. */
+  wasteSec: number;
   /** Mean score over scheduled days up to today; null if none. */
   avgScore: number | null;
   /** P75: rated time across the range and that time weighted by its rating; efficiency = effective ÷ rated, or null. */
@@ -93,6 +101,7 @@ export function rangeStats(days: DayLite[]): RangeStats {
   return {
     workSec: past.reduce((t, d) => t + d.workSec, 0),
     productiveSec: past.reduce((t, d) => t + d.productiveSec, 0),
+    wasteSec: past.reduce((t, d) => t + d.wasteSec, 0),
     avgScore: scored.length ? scored.reduce((t, d) => t + d.score!, 0) / scored.length : null,
     ratedSec,
     effectiveSec,
