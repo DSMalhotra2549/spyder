@@ -31,6 +31,7 @@ export class Tracker {
   private timer: NodeJS.Timeout | undefined;
   private batchTimer: NodeJS.Timeout | undefined;
   private busy = false;
+  private stopped = false;
   private readonly app: AppCtx;
   private readonly host: EngineHost;
   private readonly idleSec: IdleSource;
@@ -47,11 +48,12 @@ export class Tracker {
   }
 
   start(): void {
+    this.stopped = false;
     this.fg.start();
     this.chrome.start();
     const loop = () => {
       void this.tick().finally(() => {
-        this.timer = setTimeout(loop, this.intervalMs);
+        if (!this.stopped) this.timer = setTimeout(loop, this.intervalMs);
       });
     };
     this.timer = setTimeout(loop, this.intervalMs);
@@ -113,9 +115,16 @@ export class Tracker {
   }
 
   private write(): void {
+    if (!this.batch.length) return;
     const rows = this.batch;
     this.batch = [];
-    insertActivity(this.app.db, rows);
+    try {
+      insertActivity(this.app.db, rows);
+    } catch (e) {
+      // Keep rows in memory to retry on the next flush if the DB was briefly busy.
+      this.batch = rows.concat(this.batch);
+      console.error('[spyder] activity write failed', e);
+    }
   }
 
   /** Close the open row at the last input time and write everything (idle, away, quit, debug). */
@@ -126,6 +135,7 @@ export class Tracker {
   }
 
   stop(): void {
+    this.stopped = true;
     clearTimeout(this.timer);
     clearInterval(this.batchTimer);
     this.flush();

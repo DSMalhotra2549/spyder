@@ -2,7 +2,7 @@
 import clsx from 'clsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DaySummary } from '../../core/aggregate';
-import { fmtDuration, fmtTime } from '../../core/format';
+import { fmtTime } from '../../core/format';
 import type { Kpi, ReviewItem } from '../../core/review';
 import { isWorkTag, type Tag } from '../../core/types';
 import { AnswerInput, Btn, inputCls, WrapInput } from '../ui/controls';
@@ -120,7 +120,7 @@ function MiniStats({ s }: { s: DaySummary }) {
 
 // ---- leftovers (P60): blocks not accounted for -------------------------------------------
 function Leftovers({ s, onChanged }: { s: DaySummary; onChanged: () => Promise<void> }) {
-  const blocks = s.sessions.filter((x) => x.name === null && x.kind !== 'break' && !x.running);
+  const blocks = s.sessions.filter((x) => x.name === null && isWorkTag(x.tag) && !x.running);
   if (!blocks.length)
     return (
       <div data-testid="all-accounted" className="flex items-center gap-2 py-4 text-[13px] text-green">
@@ -150,7 +150,7 @@ function LeftoverRow({ id, startMs, endMs, sec, onChanged }: { id: string; start
   return (
     <div data-testid="leftover-block" className="py-3">
       <div className="mb-2 text-[13px]">
-        What did you do {fmtTime(startMs)}–{fmtTime(endMs)}? <span className="text-muted tabular">({fmtDuration(sec)})</span>
+        What did you do {fmtTime(startMs)}–{fmtTime(endMs)}? <span className="text-muted tabular">({dur(sec)})</span>
       </div>
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">

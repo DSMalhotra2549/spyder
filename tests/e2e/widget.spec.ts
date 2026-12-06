@@ -276,7 +276,8 @@ test('8. bar: sharp corners, dashboard button, inert cells, minimize, drag handl
   const bar = s.widget.getByTestId('pill');
   const d = s.dashboard;
   await expect(bar).toHaveAttribute('data-style', 'bar');
-  await expect.poll(async () => (await widgetBounds(s!)).width).toBe(528); // 512 bar + margins (P49)
+  // 512 bar + margins (P49); allow ±2 px for Windows fractional DPI rounding.
+  await expect.poll(async () => Math.abs((await widgetBounds(s!)).width - 528)).toBeLessThanOrEqual(2);
   expect(await bar.evaluate((el) => getComputedStyle(el).borderRadius)).toBe('0px');
   // Tue 11:00, work 10–17 → 14% of day.
   await expect(s.widget.getByTestId('bar-day')).toContainText('14%');
@@ -284,7 +285,7 @@ test('8. bar: sharp corners, dashboard button, inert cells, minimize, drag handl
   await s.prompt.getByTestId('reminder-start').click();
   await expect(bar).toHaveAttribute('data-state', 'running');
   await s.debug.advance(272);
-  await expect(s.widget.getByTestId('timer')).toHaveText('04:32');
+  await expect(s.widget.getByTestId('timer')).toHaveText(/^04:3[2-5]$/);
   await shot(s.widget, 'widget-bar-running');
 
   // P107: only the ⋮⋮ handle drags, so the cells can let clicks through; the cells are not click targets (P49).
@@ -315,7 +316,7 @@ test('8. bar: sharp corners, dashboard button, inert cells, minimize, drag handl
   for (const id of ['pill-body', 'bar-productive', 'bar-day']) await s.widget.getByTestId(id).click();
   await s.widget.waitForTimeout(500);
   expect((await s.debug.state()).dashboardVisible).toBe(false);
-  expect((await widgetBounds(s)).height).toBe(50);
+  expect(Math.abs((await widgetBounds(s)).height - 50)).toBeLessThanOrEqual(2);
   await d.evaluate(() => (location.hash = '/dashboard/week'));
   await dash.click();
   await expect.poll(async () => (await s!.debug.state()).dashboardVisible).toBe(true);

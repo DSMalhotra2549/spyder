@@ -1,11 +1,12 @@
 // Visualizer (P88): today as a 24-hour star clock. A spinning ring of stars is the bar: a comet sits at now and the stars light up
 // across the work hours passed; the bar's numbers sit in the middle. The block track and the app track radiate outward, the goal
 // fills an inner ring. View only: it reads the same data as Today and changes nothing. Always a dark night sky, in both themes.
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { appRuns, type DaySummary } from '../../core/aggregate';
-import { fmtClock, fmtDuration, fmtTime } from '../../core/format';
+import { fmtClock, fmtTime } from '../../core/format';
+import { isWorkTag } from '../../core/types';
 import type { WidgetPayload } from '../../preload/api';
-import { answerText, appColor, blockColor, useAppColors } from './Timeline';
+import { answerText, appColor, AWAY_LABEL, blockColor, useAppColors } from './Timeline';
 import { CAT_LABEL, TopBar, useLoader } from './parts';
 import { dur } from './stats';
 
@@ -120,10 +121,18 @@ function StarClock({ s, w, nowMs }: { s: DaySummary; w: WidgetPayload | null; no
     const dpr = Math.min(devicePixelRatio || 1, 2);
     cv.width = Math.round(size * dpr);
     cv.height = Math.round(size * dpr);
+    const halo = ctx.createRadialGradient(C, C, R.star - 30, C, C, R.star + 30);
+    halo.addColorStop(0, 'rgba(123,97,255,0)');
+    halo.addColorStop(0.5, 'rgba(123,97,255,.10)');
+    halo.addColorStop(1, 'rgba(123,97,255,0)');
     let rot = 0;
     let last = performance.now();
     let raf = 0;
     const frame = (t: number) => {
+      if (document.hidden && !still) {
+        raf = 0;
+        return;
+      }
       const dt = Math.min(t - last, 100) / 1000;
       last = t;
       if (!still) rot += (dt * TAU) / 120;
@@ -132,7 +141,7 @@ function StarClock({ s, w, nowMs }: { s: DaySummary; w: WidgetPayload | null; no
         const n = ((a % TAU) + TAU) % TAU;
         return n >= from && n <= to;
       };
-      const time = t / 1000;
+      const time = still ? 0 : t / 1000;
       ctx.setTransform((dpr * size) / 800, 0, 0, (dpr * size) / 800, 0, 0);
       ctx.clearRect(0, 0, 800, 800);
       ctx.globalCompositeOperation = 'source-over';
@@ -141,10 +150,6 @@ function StarClock({ s, w, nowMs }: { s: DaySummary; w: WidgetPayload | null; no
         ctx.globalAlpha = 0.12 + 0.18 * (0.5 + 0.5 * Math.sin(time * 0.7 + d.ph));
         ctx.fillRect(d.x, d.y, d.s, d.s);
       }
-      const halo = ctx.createRadialGradient(C, C, R.star - 30, C, C, R.star + 30);
-      halo.addColorStop(0, 'rgba(123,97,255,0)');
-      halo.addColorStop(0.5, 'rgba(123,97,255,.10)');
-      halo.addColorStop(1, 'rgba(123,97,255,0)');
       ctx.globalAlpha = 1;
       ctx.fillStyle = halo;
       ctx.beginPath();
@@ -212,20 +217,32 @@ function StarClock({ s, w, nowMs }: { s: DaySummary; w: WidgetPayload | null; no
       ctx.arc(hx, hy, 22, 0, TAU);
       ctx.fill();
       ctx.globalAlpha = 1;
-      raf = requestAnimationFrame(frame);
+      if (!still) raf = requestAnimationFrame(frame);
     };
+    const onVis = () => {
+      if (!document.hidden && !still && !raf) {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
     raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      cancelAnimationFrame(raf);
+    };
   }, [size]);
 
   const tl = s.timeline;
   const running = w?.running ? w.blockId : null;
-  const span = (a: number, b: number) => `${fmtTime(a)}–${fmtTime(b)} · ${fmtDuration((b - a) / 1000)}`;
-  const runs = appRuns(tl.activity);
-  const byApp = new Map<string, number>();
-  for (const r of runs) byApp.set(r.key, (byApp.get(r.key) ?? 0) + r.endMs - r.startMs);
-  const legend = [...byApp].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const tags = new Set(tl.segments.map((b) => b.tag));
+  const span = (a: number, b: number) => `${fmtTime(a)}–${fmtTime(b)} · ${dur((b - a) / 1000)}`;
+  const runs = useMemo(() => appRuns(tl.activity), [tl.activity]);
+  const legend = useMemo(() => {
+    const byApp = new Map<string, number>();
+    for (const r of runs) byApp.set(r.key, (byApp.get(r.key) ?? 0) + r.endMs - r.startMs);
+    return [...byApp].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [runs]);
+  const tags = useMemo(() => new Set(tl.segments.map((b) => b.tag)), [tl.segments]);
   const curH = Math.floor(((nowMs - s.dayStartMs) / 3_600_000) % 24);
   const goalFrac = s.goalSec > 0 ? Math.min(1, (w?.productiveTodaySec ?? s.productiveSec) / s.goalSec) : 0;
 
@@ -312,7 +329,7 @@ function StarClock({ s, w, nowMs }: { s: DaySummary; w: WidgetPayload | null; no
                 d={arc(R.blkIn, R.blkOut, ang(b.startMs), ang(b.endMs))}
                 fill="var(--color-away)"
                 opacity={0.35}
-                data-tip={b.classification ? `Away · ${b.label ?? b.classification}` : 'Away (not classified)'}
+                data-tip={b.classification ? `Away · ${b.label ?? AWAY_LABEL[b.classification] ?? b.classification}` : 'Away (not classified)'}
                 data-sub={span(b.startMs, b.endMs)}
               />
             ))}
@@ -327,11 +344,11 @@ function StarClock({ s, w, nowMs }: { s: DaySummary; w: WidgetPayload | null; no
                     d={d}
                     data-block="viz-session"
                     fill={isRun ? 'var(--color-accent)' : blockColor(b)}
-                    opacity={b.kind === 'break' ? 0.5 : 1}
+                    opacity={isWorkTag(b.tag) ? 1 : 0.5}
                     stroke={SKY}
                     strokeWidth={0.8}
                     data-tip={isRun ? '● Running' : answerText(b)}
-                    data-sub={isRun ? `${fmtTime(b.startMs)}–now · ${fmtDuration((end - b.startMs) / 1000)}` : span(b.startMs, b.endMs)}
+                    data-sub={isRun ? `${fmtTime(b.startMs)}–now · ${dur((end - b.startMs) / 1000)}` : span(b.startMs, b.endMs)}
                   />
                 </g>
               );
@@ -363,7 +380,7 @@ function StarClock({ s, w, nowMs }: { s: DaySummary; w: WidgetPayload | null; no
                   d={`M${f(tx)} ${f(ty)}L${f(lx)} ${f(ly)}L${f(rx)} ${f(ry)}Z`}
                   fill="var(--color-red)"
                   data-tip={`Distracted: ${fl.target}`}
-                  data-sub={`${fmtTime(fl.tsMs)} · ${fmtDuration(fl.continuousSec)} straight`}
+                  data-sub={`${fmtTime(fl.tsMs)} · ${dur(fl.continuousSec)} straight`}
                 />
               );
             })}
@@ -454,7 +471,7 @@ function Readout({ w, size, nowMs }: { w: WidgetPayload | null; size: number; no
   const [cap, timer, tone] = w.running
     ? w.isDistracted
       ? [`Distracted · ${w.distractTarget ?? ''}`, fmtClock(w.timerSec), '#EF5157']
-      : [`Block · of ${fmtDuration(w.blockLengthSec)}`, fmtClock(w.timerSec), '#ECECEF']
+      : [`Block · of ${dur(w.blockLengthSec)}`, fmtClock(w.timerSec), '#ECECEF']
     : w.notStarted
       ? ['Press Start in Spyder', 'Not started', '#F2A33A']
       : [w.isDayOff ? 'Day off' : w.workdayPct >= 100 ? 'Workday done' : 'Before work hours', 'Off hours', '#8F8F99'];

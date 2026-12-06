@@ -1,6 +1,6 @@
 // Apps and sites waiting for the user's own label (P70): no rule yet, or only a default one.
 import { appKey, ruleTarget, type ActivityFacts, type AppRow } from './aggregate';
-import { decide, type ActivityCategory, type Rule } from './categorize';
+import { decideSorted, sortRules, type ActivityCategory, type Rule } from './categorize';
 import { isIgnoredExe } from './defaults';
 
 /** Less time than this isn't worth asking about. */
@@ -16,13 +16,14 @@ export interface AskRow {
 
 /** Rows grouped like the apps & sites table, most time first. */
 export function toAsk(rows: (ActivityFacts & { ms: number })[], rules: Rule[], minSec = ASK_MIN_SEC): AskRow[] {
+  const sortedRules = sortRules(rules);
   const groups = new Map<string, { ms: number; open: boolean; byCat: Map<ActivityCategory, number>; target: AskRow['ruleTarget'] }>();
   for (const r of rows) {
     const target = ruleTarget(r);
     if (!target || isIgnoredExe(r.exe) || r.ms <= 0) continue;
     // A browser page with no site is Neutral, and an app rule can't change that.
     if (r.browser && !r.domain && target.matchType === 'app') continue;
-    const d = decide(r, rules);
+    const d = decideSorted(r, sortedRules);
     const key = appKey(r);
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { ms: 0, open: false, byCat: new Map(), target }));

@@ -103,7 +103,7 @@ export class BlockEditor {
     const text = answer?.trim() || null;
     if (isWorkTag(tag) && text === null) return invalid('Say what you did, or pick Break');
     const id = randomUUID();
-    insertEndedBlock(this.db, { id, segmentId: randomUUID(), startMs, endMs, tag, name: text, createdMs: now });
+    this.db.transaction(() => insertEndedBlock(this.db, { id, segmentId: randomUUID(), startMs, endMs, tag, name: text, createdMs: now }));
     // Undo hides the new block again, so its time is untracked as before.
     const row = { ...this.db.get('SELECT * FROM sessions WHERE id = ?', id)!, deleted_ms: now };
     return this.finish({ id: randomUUID(), blocks: [row], segments: [], flags: [], dates: [dateKey(startMs)] }, `Accounted for “${text ?? TAG_LABEL[tag]}”`);

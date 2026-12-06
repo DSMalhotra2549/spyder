@@ -1,4 +1,4 @@
-# Builds the installer from the current checkout and installs it over the local Spyder, then
+﻿# Builds the installer from the current checkout and installs it over the local Spyder, then
 # restarts it. Run by .githooks/pre-push after every successful push of main; also safe to run by hand
 # (`npm run install:local`). Log: release/install-local.log.
 $ErrorActionPreference = 'Stop'
@@ -16,7 +16,6 @@ if (Test-Path $lock) {
   $holder = Get-Content $lock -ErrorAction SilentlyContinue
   if ($holder -and (Get-Process -Id $holder -ErrorAction SilentlyContinue)) {
     New-Item -ItemType File -Force $pending | Out-Null
-    Write-Log "run $holder in progress; queued another build"
     exit 0
   }
 }
@@ -31,6 +30,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "npm run dist failed (exit $LASTEXITCODE); the installed app is unchanged" }
 
     $setup = Get-ChildItem release -Filter 'Spyder Setup *.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $setup) { throw 'no Spyder Setup *.exe found in release/' }
     # The installer can't replace a running exe. Spyder recovers from being stopped (plan §7 recovery).
     Get-Process Spyder -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 1

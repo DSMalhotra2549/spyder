@@ -41,7 +41,7 @@ export function mergeSample(
   intervalMs: number,
 ): { state: MergeState; closed: ActivityRow | null } {
   const o = st.open;
-  if (o && sameKey(o, s) && tsMs - st.lastSampleMs <= 2 * intervalMs + 1000) {
+  if (o && sameKey(o, s) && tsMs >= st.lastSampleMs && tsMs - st.lastSampleMs <= 2 * intervalMs + 1000) {
     return { state: { open: { ...o, endMs: tsMs }, lastSampleMs: tsMs }, closed: null };
   }
   return {

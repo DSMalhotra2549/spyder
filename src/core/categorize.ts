@@ -18,14 +18,16 @@ export interface ActivityKey {
 }
 
 /** User rules first, then longest pattern. */
-const byStrength = (a: Rule, b: Rule) =>
+export const byRuleStrength = (a: Rule, b: Rule) =>
   Number(a.isDefault) - Number(b.isDefault) || b.pattern.length - a.pattern.length;
+
+export const sortRules = (rules: Rule[]): Rule[] => [...rules].sort(byRuleStrength);
 
 /** Which kind of rule settled a row's category, or none. */
 export type DecidedBy = 'user' | 'default' | 'none';
 
-export function decide(row: ActivityKey, rules: Rule[]): { category: ActivityCategory; by: DecidedBy } {
-  const sorted = [...rules].sort(byStrength);
+/** Same as `decide`, for callers that already sorted `rules` with `sortRules`. */
+export function decideSorted(row: ActivityKey, sorted: Rule[]): { category: ActivityCategory; by: DecidedBy } {
   const by = (r: Rule | undefined) =>
     r ? { category: r.category, by: r.isDefault ? ('default' as const) : ('user' as const) } : { category: 'uncategorized' as const, by: 'none' as const };
   const title = row.title?.toLowerCase();
@@ -41,6 +43,10 @@ export function decide(row: ActivityKey, rules: Rule[]): { category: ActivityCat
   }
   const exe = row.exe.toLowerCase();
   return by(sorted.find((x) => x.matchType === 'app' && x.pattern === exe));
+}
+
+export function decide(row: ActivityKey, rules: Rule[]): { category: ActivityCategory; by: DecidedBy } {
+  return decideSorted(row, sortRules(rules));
 }
 
 export function categorize(row: ActivityKey, rules: Rule[]): ActivityCategory {

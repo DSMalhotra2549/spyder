@@ -15,16 +15,22 @@ export interface FirefoxPage {
 
 const SUFFIX = /^(.*?)\s[—–-]\s(?:(?:Mozilla\s)?Firefox|Zen Browser)(\sPrivate Browsing)?$/;
 
-export function matchTitle(page: string, patterns: TitlePattern[]): string | null {
+function matchSorted(page: string, sorted: { match: PatternMatch; pat: string; domain: string }[]): string | null {
   const t = page.toLowerCase();
-  const sorted = [...patterns].sort((a, b) => b.pattern.length - a.pattern.length);
   for (const p of sorted) {
-    const pat = p.pattern.toLowerCase();
-    const hit =
-      p.match === 'suffix' ? t.endsWith(pat) : p.match === 'prefix' ? t.startsWith(pat) : t.includes(pat);
+    const hit = p.match === 'suffix' ? t.endsWith(p.pat) : p.match === 'prefix' ? t.startsWith(p.pat) : t.includes(p.pat);
     if (hit) return p.domain;
   }
   return null;
+}
+
+const prepPatterns = (patterns: TitlePattern[]) =>
+  [...patterns]
+    .sort((a, b) => b.pattern.length - a.pattern.length)
+    .map((p) => ({ match: p.match, pat: p.pattern.toLowerCase(), domain: p.domain }));
+
+export function matchTitle(page: string, patterns: TitlePattern[]): string | null {
+  return matchSorted(page, prepPatterns(patterns));
 }
 
 export function parseFirefoxTitle(windowTitle: string, patterns: TitlePattern[]): FirefoxPage {
@@ -48,9 +54,10 @@ export function relabelFirefox<T extends { browser: string | null; domain: strin
   rows: T[],
   patterns: TitlePattern[],
 ): T[] {
+  const sorted = prepPatterns(patterns);
   return rows.map((r) => {
     if (r.browser !== 'firefox' || r.domain || r.isPrivate || !r.title) return r;
-    const domain = matchTitle(r.title, patterns);
+    const domain = matchSorted(r.title, sorted);
     return domain ? { ...r, domain } : r;
   });
 }

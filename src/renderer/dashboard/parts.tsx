@@ -84,21 +84,28 @@ export function useLoader<T>(
 ): [T | null, () => Promise<void>] {
   const [data, setData] = useState<T | null>(null);
   const seq = useRef(0);
+  const mounted = useRef(true);
   const fnRef = useRef(fn);
   useEffect(() => {
     fnRef.current = fn;
   });
   const reload = useCallback(async () => {
     const n = ++seq.current;
-    const v = await fnRef.current();
-    if (n === seq.current) setData(v);
+    try {
+      const v = await fnRef.current();
+      if (mounted.current && n === seq.current) setData(v);
+    } catch (e) {
+      console.error('[spyder] load failed', e);
+    }
   }, []);
   useEffect(() => {
+    mounted.current = true;
     void reload();
     const onFocus = () => void reload();
     window.addEventListener('focus', onFocus);
     const t = live ? setInterval(() => void reload(), 15_000) : undefined;
     return () => {
+      mounted.current = false;
       window.removeEventListener('focus', onFocus);
       clearInterval(t);
     };
@@ -285,14 +292,24 @@ export function CategoryChip({
     const close = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
     window.addEventListener('mousedown', close);
-    return () => window.removeEventListener('mousedown', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open]);
   return (
     <div ref={ref} className="relative">
       <button
+        type="button"
         data-testid="category-chip"
         disabled={!onPick}
+        aria-expanded={onPick ? open : undefined}
+        aria-haspopup={onPick ? 'menu' : undefined}
         onClick={() => setOpen((o) => !o)}
         className={clsx(
           'group/chip flex h-[22px] items-center gap-1.5 rounded-control pr-1.5 pl-2 text-[12px]',
@@ -303,7 +320,7 @@ export function CategoryChip({
       >
         <span className="h-2 w-2 rounded-full" style={{ background: CAT_COLOR[category] }} />
         {CAT_LABEL[category]}
-        {onPick && <span className={clsx('text-muted', quiet && 'invisible group-hover/chip:visible')}>▾</span>}
+        {onPick && <span className={clsx('text-muted', quiet && 'invisible group-hover/chip:visible group-focus-within/chip:visible')}>▾</span>}
       </button>
       {open && onPick && (
         <div className="absolute top-[26px] right-0 z-20 w-[150px] rounded-card border border-border bg-surface p-1 shadow-pop">

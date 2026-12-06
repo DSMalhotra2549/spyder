@@ -14,16 +14,24 @@ export function PromptWindow() {
   const [st, setSt] = useState<PromptWindowState>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    let alive = true;
+    let pushed = false;
     // The glass frame follows Settings → Glass tint (P92). This window lives on hidden, so re-read it with each prompt and on focus.
-    const tint = () => void window.spyder.getSettings().then(applyGlassTint);
+    const tint = () => void window.spyder.getSettings().then(applyGlassTint).catch(() => undefined);
     const show = (p: PromptWindowState) => {
       setSt(p);
       tint();
     };
     window.addEventListener('focus', tint);
-    void window.spyder.getPrompt().then(show);
-    const off = window.spyder.onPrompt(show);
+    const off = window.spyder.onPrompt((p) => {
+      pushed = true;
+      show(p);
+    });
+    void window.spyder.getPrompt().then((p) => {
+      if (alive && !pushed) show(p);
+    });
     return () => {
+      alive = false;
       off();
       window.removeEventListener('focus', tint);
     };
@@ -71,8 +79,8 @@ const NEED = 'Say what you did, or pick Break';
 function BlockLine({ b, right }: { b: AccountBlockVM; right?: ReactNode }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-[12px]">
-      <span className="tnum font-medium text-text">{b.range}</span>
-      <span className="tnum text-faint">{b.length}</span>
+      <span className="tabular font-medium text-text">{b.range}</span>
+      <span className="tabular text-faint">{b.length}</span>
       {b.hint && <span className="min-w-0 truncate text-muted">{b.hint}</span>}
       {right && <span className="ml-auto">{right}</span>}
     </div>
@@ -110,8 +118,9 @@ function AccountCard({ p }: { p: AccountVM }) {
     if (isWorkTag(tag) && !answer.trim()) return setError(NEED);
     void send(p.blocks.map((b) => ({ id: b.id, answer: answer.trim() || null, tag, ...(isWorkTag(tag) && efficiency !== null && { efficiency }) })));
   };
-  const row = (id: string): RowAnswer => rows[id] ?? { text: '', tag: 'work', efficiency: null };
-  const setRow = (id: string, r: Partial<RowAnswer>) => setRows((all) => ({ ...all, [id]: { ...row(id), ...r } }));
+  const emptyRow: RowAnswer = { text: '', tag: 'work', efficiency: null };
+  const row = (id: string): RowAnswer => rows[id] ?? emptyRow;
+  const setRow = (id: string, r: Partial<RowAnswer>) => setRows((all) => ({ ...all, [id]: { ...(all[id] ?? emptyRow), ...r } }));
   // Rows left empty stay pending for later.
   const saveEach = () =>
     void send(
@@ -231,7 +240,7 @@ function Asks({ p }: { p: AccountVM }) {
         <div key={a.key} data-testid="ask-row" className="flex flex-col gap-1">
           <div className="flex min-w-0 items-baseline gap-2 text-[12px]">
             <span className="truncate text-text">{a.key}</span>
-            <span className="tnum shrink-0 text-faint">{dur(a.sec)}</span>
+            <span className="tabular shrink-0 text-faint">{dur(a.sec)}</span>
           </div>
           <CategoryButtons
             size="sm"

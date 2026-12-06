@@ -309,11 +309,14 @@ export function buildSheets(db: Db, from: string, to: string, nowMs: number, set
     from,
     to,
   );
-  const joined = (date: string, kind: string) =>
-    items
-      .filter((i) => i.date === date && i.kind === kind)
-      .map((i) => i.text)
-      .join(' • ');
+  const itemsByKey = new Map<string, string[]>();
+  for (const i of items) {
+    const k = `${i.date}\0${i.kind}`;
+    let list = itemsByKey.get(k);
+    if (!list) itemsByKey.set(k, (list = []));
+    list.push(i.text);
+  }
+  const joined = (date: string, kind: string) => (itemsByKey.get(`${date}\0${kind}`) ?? []).join(' • ');
   const reviewSheet: Sheet = {
     name: 'Reviews',
     columns: [
@@ -337,6 +340,7 @@ export function buildSheets(db: Db, from: string, to: string, nowMs: number, set
       'SELECT id, name, unit, archived FROM kpis ORDER BY sort, name',
     )
     .filter((k) => !k.archived || used.has(k.id));
+  const kpiValMap = new Map(values.map((v) => [`${v.date}\0${v.kpi_id}`, v.value]));
   const kpiDates = [...new Set(values.map((v) => v.date))];
   const kpiSheet: Sheet = {
     name: 'KPIs',
@@ -348,7 +352,7 @@ export function buildSheets(db: Db, from: string, to: string, nowMs: number, set
     ],
     rows: kpiDates.map((d) => [
       d,
-      ...kpis.map((k) => values.find((v) => v.date === d && v.kpi_id === k.id)?.value ?? null),
+      ...kpis.map((k) => kpiValMap.get(`${d}\0${k.id}`) ?? null),
     ]),
   };
 

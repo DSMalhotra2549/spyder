@@ -91,45 +91,72 @@ const toLines = (v: string) => {
  * A block's free-text answer (P60). P105: `+` adds another task on its own line, `×` (or Backspace on an empty line)
  * removes one; the value is the tasks joined by ` + `, so callers still deal in one answer.
  */
+let nextTaskKey = 0;
+const wrapTasks = (ls: string[]) => ls.map((text) => ({ key: ++nextTaskKey, text }));
+
 export function AnswerInput({ value, onChange, onEnter, placeholder = 'What did you do?', autoFocus }: AnswerProps) {
-  const [lines, setLines] = useState(() => toLines(value));
-  const [focus, setFocus] = useState<number | null>(null);
+  const [items, setItems] = useState(() => wrapTasks(toLines(value)));
+  const [focus, setFocus] = useState<{ key: number; seq: number } | null>(null);
   const [seen, setSeen] = useState(value);
-  const joined = (ls: string[]) => (ls.length > 1 ? joinTasks(ls) : ls[0]);
+  const joined = (ls: { text: string }[]) => (ls.length > 1 ? joinTasks(ls.map((x) => x.text)) : ls[0].text);
   // Follow a value set from outside (a suggestion, Same as last, a reset after saving).
   if (value !== seen) {
     setSeen(value);
-    if (value !== joined(lines)) setLines(toLines(value));
+    if (value !== joined(items)) setItems(wrapTasks(toLines(value)));
   }
-  const emit = (ls: string[], f: number | null = null) => {
-    setLines(ls);
-    setFocus(f);
+  const emit = (ls: { key: number; text: string }[], focusKey: number | null = null) => {
+    setItems(ls);
+    if (focusKey !== null) setFocus((prev) => ({ key: focusKey, seq: (prev?.seq ?? 0) + 1 }));
     setSeen(joined(ls));
     onChange(joined(ls));
   };
   const btn = 'no-drag flex h-8 w-8 shrink-0 items-center justify-center rounded-control border border-border text-[15px] text-muted outline-none hover:border-border-strong hover:text-text';
   return (
     <div className="flex flex-col gap-1.5">
-      {lines.map((l, i) => (
-        <div key={i} className="flex items-center gap-1.5">
+      {items.map((item, i) => (
+        <div key={item.key} className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
             <TaskInput
-              value={l}
-              onChange={(v) => emit(lines.map((x, j) => (j === i ? v : x)), i)}
+              value={item.text}
+              onChange={(v) => emit(items.map((x, j) => (j === i ? { ...x, text: v } : x)))}
               onEnter={onEnter}
-              onBackspaceEmpty={lines.length > 1 ? () => emit(lines.filter((_, j) => j !== i), Math.max(0, i - 1)) : undefined}
+              onBackspaceEmpty={
+                items.length > 1
+                  ? () => {
+                      const next = items.filter((_, j) => j !== i);
+                      emit(next, next[Math.max(0, i - 1)].key);
+                    }
+                  : undefined
+              }
               placeholder={i === 0 ? placeholder : 'Another task'}
               label={i === 0 ? 'Answer' : `Task ${i + 1}`}
               autoFocus={i === 0 && autoFocus}
-              focused={focus === i}
+              focusSeq={focus?.key === item.key ? focus.seq : 0}
             />
           </div>
-          {i === lines.length - 1 ? (
-            <button type="button" data-testid="task-add" title="Add another task" aria-label="Add another task" className={btn} onClick={() => emit([...lines, ''], lines.length)}>
+          {i === items.length - 1 ? (
+            <button
+              type="button"
+              data-testid="task-add"
+              title="Add another task"
+              aria-label="Add another task"
+              className={btn}
+              onClick={() => {
+                const added = { key: ++nextTaskKey, text: '' };
+                emit([...items, added], added.key);
+              }}
+            >
               +
             </button>
           ) : (
-            <button type="button" data-testid="task-remove" title="Remove this task" aria-label="Remove this task" className={btn} onClick={() => emit(lines.filter((_, j) => j !== i))}>
+            <button
+              type="button"
+              data-testid="task-remove"
+              title="Remove this task"
+              aria-label="Remove this task"
+              className={btn}
+              onClick={() => emit(items.filter((_, j) => j !== i))}
+            >
               ×
             </button>
           )}
@@ -148,12 +175,14 @@ function TaskInput({
   placeholder,
   label,
   autoFocus,
-  focused,
-}: Omit<AnswerProps, 'placeholder'> & { placeholder: string; label: string; onBackspaceEmpty?: () => void; focused: boolean }) {
+  focusSeq,
+}: Omit<AnswerProps, 'placeholder'> & { placeholder: string; label: string; onBackspaceEmpty?: () => void; focusSeq: number }) {
   const ref = useRef<HTMLInputElement>(null);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
-    if (focused) ref.current?.focus();
-  }, [focused]);
+    if (focusSeq > 0) ref.current?.focus();
+  }, [focusSeq]);
+  useEffect(() => () => clearTimeout(blurTimer.current), []);
   const [items, setItems] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
@@ -171,6 +200,9 @@ function TaskInput({
       <input
         className={clsx(inputCls, 'w-full')}
         ref={ref}
+        role="combobox"
+        aria-expanded={show}
+        aria-autocomplete="list"
         value={value}
         placeholder={placeholder}
         autoFocus={autoFocus}
@@ -181,8 +213,14 @@ function TaskInput({
           setOpen(true);
           setHi(-1);
         }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onFocus={() => {
+          clearTimeout(blurTimer.current);
+          setOpen(true);
+        }}
+        onBlur={() => {
+          clearTimeout(blurTimer.current);
+          blurTimer.current = setTimeout(() => setOpen(false), 120);
+        }}
         onKeyDown={(e) => {
           if (show && e.key === 'ArrowDown') {
             e.preventDefault();
@@ -204,10 +242,12 @@ function TaskInput({
         }}
       />
       {show && (
-        <div className="absolute top-[36px] right-0 left-0 z-10 overflow-hidden rounded-control border border-border bg-surface py-1 shadow-pop">
+        <div role="listbox" className="absolute top-[36px] right-0 left-0 z-10 overflow-hidden rounded-control border border-border bg-surface py-1 shadow-pop">
           {items.map((it, i) => (
             <div
               key={it}
+              role="option"
+              aria-selected={i === hi}
               onMouseDown={(e) => {
                 e.preventDefault();
                 onChange(it);

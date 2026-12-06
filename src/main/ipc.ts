@@ -25,6 +25,11 @@ import { hideWidget, minimizeWidget, openDashboard, resizePrompt, setWidgetClick
 
 const documentsDir = () => app.getPath('documents');
 const result = (err: EngineError | null) => err ?? { ok: true as const };
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = (v: unknown): v is string => typeof v === 'string' && DATE_RE.test(v);
+const MATCH_TYPES: readonly Rule['matchType'][] = ['app', 'domain', 'title'];
+const CATEGORIES: readonly Rule['category'][] = ['productive', 'neutral', 'distracting'];
+const PATTERN_MATCHES: readonly TitlePattern['match'][] = ['suffix', 'prefix', 'contains'];
 
 export interface IpcHooks {
   /** The tracker re-reads title patterns after one changes. */
@@ -58,12 +63,14 @@ export function registerIpc(ctx: AppCtx, host: EngineHost, hooks: IpcHooks): voi
   });
   h('getSchedule', () => ({ rows: repo.loadSchedule(ctx.db).sort((a, b) => a.weekday - b.weekday), overrides: Object.fromEntries(repo.loadOverrides(ctx.db)) }));
   h('setSchedule', (rows: ScheduleRow[]) => {
-    repo.saveSchedule(ctx.db, rows.filter((r) => r.weekday >= 0 && r.weekday <= 6 && r.startMin >= 0 && r.endMin <= 1440 && r.startMin < r.endMin));
+    if (!Array.isArray(rows)) return;
+    repo.saveSchedule(ctx.db, rows.filter((r) => r && Number.isInteger(r.weekday) && r.weekday >= 0 && r.weekday <= 6 && Number.isFinite(r.startMin) && Number.isFinite(r.endMin) && r.startMin >= 0 && r.endMin <= 1440 && r.startMin < r.endMin));
     host.scheduleChanged();
   });
   h('setDayOverride', (date: string, o: Omit<DayOverride, 'date'> | null) => {
+    if (!isDate(date)) return;
     if (o) {
-      if (!(o.startMin >= 0 && o.endMin <= 1440 && o.startMin < o.endMin)) return;
+      if (!(Number.isFinite(o.startMin) && Number.isFinite(o.endMin) && o.startMin >= 0 && o.endMin <= 1440 && o.startMin < o.endMin)) return;
       repo.upsertOverride(ctx.db, { ...o, date });
     } else repo.deleteOverride(ctx.db, date);
     host.scheduleChanged();
@@ -105,8 +112,8 @@ export function registerIpc(ctx: AppCtx, host: EngineHost, hooks: IpcHooks): voi
   h('setBlockLength', (lengthSec: number) => host.setLength(lengthSec));
   h('dismissReminder', () => result(host.dispatch({ type: 'DISMISS_REMINDER' })));
   h('keepWorking', () => result(host.dispatch({ type: 'KEEP_WORKING' })));
-  h('answerBlocks', (answers: BlockAnswer[]) => host.answer(answers));
-  h('answerSuggestions', (prefix: string) => repo.answerSuggestions(ctx.db, prefix));
+  h('answerBlocks', (answers: BlockAnswer[]) => (Array.isArray(answers) ? host.answer(answers) : { error: 'invalid', message: 'Pick a block' }));
+  h('answerSuggestions', (prefix: string) => repo.answerSuggestions(ctx.db, typeof prefix === 'string' ? prefix : ''));
   h('getPrompt', () => host.promptState());
   h('saveSleep', (id: string, a: SleepAnswer | null) => host.saveSleep(id, a));
   h('saveReflection', (date: string, lists: { win: string[]; improve: string[] } | null) => host.saveReflection(date, lists));
@@ -115,7 +122,7 @@ export function registerIpc(ctx: AppCtx, host: EngineHost, hooks: IpcHooks): voi
   const editor = new BlockEditor(ctx, host);
   h('deleteBlocks', (ids: string[]) => editor.delete(ids));
   h('mergeBlocks', (ids: string[], answer: string | null) => editor.merge(ids, answer));
-  h('mergeRepeats', (date: string) => editor.mergeRepeats(date));
+  h('mergeRepeats', (date: string) => (isDate(date) ? editor.mergeRepeats(date) : { error: 'invalid', message: 'Pick a day' }));
   h('unmergeBlock', (id: string) => editor.unmerge(id));
   h('fillUntracked', (startMs: number, endMs: number, answer: string | null, tag: Tag) =>
     TAGS.includes(tag) ? editor.fill(startMs, endMs, answer, tag) : { error: 'invalid', message: 'Pick a tag' },
@@ -127,47 +134,64 @@ export function registerIpc(ctx: AppCtx, host: EngineHost, hooks: IpcHooks): voi
   h('undoEdit', (undoId: string) => editor.undo(undoId));
 
   // Data
-  h('getDay', (date?: string) => report.dayVM(ctx.db, date, ctx.clock.now(), ctx.settings));
-  h('getRange', (from: string, to: string) => report.rangeVM(ctx.db, from, to, ctx.clock.now(), ctx.settings));
+  h('getDay', (date?: string) => report.dayVM(ctx.db, isDate(date) ? date : undefined, ctx.clock.now(), ctx.settings));
+  h('getRange', (from: string, to: string) => {
+    const today = dateKey(ctx.clock.now());
+    const f = isDate(from) ? from : today;
+    const t = isDate(to) ? to : f;
+    return report.rangeVM(ctx.db, f, t, ctx.clock.now(), ctx.settings);
+  });
   h('listToAsk', () => report.listToAsk(ctx.db));
   h('appIcons', (exes: string[]) => appIcons(ctx.db, Array.isArray(exes) ? exes.filter((x) => typeof x === 'string') : []));
   h('listRules', () => repo.listRules(ctx.db));
   h('saveRule', (r: { id?: string; matchType: Rule['matchType']; pattern: string; category: Rule['category'] }) => {
+    if (!r || typeof r.pattern !== 'string' || !MATCH_TYPES.includes(r.matchType) || !CATEGORIES.includes(r.category)) return;
     repo.saveRule(ctx.db, r, ctx.clock.now());
     host.reloadRules();
   });
   h('deleteRule', (id: string) => {
+    if (typeof id !== 'string') return;
     repo.deleteRule(ctx.db, id);
     host.reloadRules();
   });
   h('listTitlePatterns', () => repo.listTitlePatternRows(ctx.db));
   h('saveTitlePattern', (p: TitlePattern & { id?: string }) => {
+    if (!p || typeof p.pattern !== 'string' || typeof p.domain !== 'string' || !PATTERN_MATCHES.includes(p.match)) return;
     repo.saveTitlePattern(ctx.db, p);
     hooks.titlePatternsChanged();
     host.reloadRules();
   });
   h('deleteTitlePattern', (id: string) => {
+    if (typeof id !== 'string') return;
     repo.deleteTitlePattern(ctx.db, id);
     hooks.titlePatternsChanged();
     host.reloadRules();
   });
 
   // Review
-  h('getReview', (date?: string) => report.reviewVM(ctx.db, date, ctx.clock.now(), ctx.settings));
+  h('getReview', (date?: string) => report.reviewVM(ctx.db, isDate(date) ? date : undefined, ctx.clock.now(), ctx.settings));
   // P98: the midnight card follows what the review already has.
   h('saveReviewItem', (it: Parameters<typeof report.saveReviewItem>[1]) => {
+    if (!it || !isDate(it.date) || (it.kind !== 'win' && it.kind !== 'improve') || typeof it.text !== 'string') throw new Error('Invalid review item');
     const r = report.saveReviewItem(ctx.db, it, ctx.clock.now());
     host.dataChanged();
     return r;
   });
   h('deleteReviewItem', (id: string) => {
+    if (typeof id !== 'string') return;
     report.deleteReviewItem(ctx.db, id);
     host.dataChanged();
   });
-  h('completeReview', (date: string) => report.completeReview(ctx.db, date, ctx.clock.now(), ctx.settings));
+  h('completeReview', (date: string) => (isDate(date) ? report.completeReview(ctx.db, date, ctx.clock.now(), ctx.settings) : { error: 'leftovers' as const, count: 0 }));
   h('listKpis', () => report.listKpis(ctx.db));
-  h('saveKpi', (k: Parameters<typeof report.saveKpi>[1]) => report.saveKpi(ctx.db, k));
-  h('setKpiValue', (date: string, kpiId: string, value: number | null) => report.setKpiValue(ctx.db, date, kpiId, value));
+  h('saveKpi', (k: Parameters<typeof report.saveKpi>[1]) => {
+    if (!k || typeof k.name !== 'string' || !k.name.trim()) throw new Error('Invalid KPI');
+    return report.saveKpi(ctx.db, k);
+  });
+  h('setKpiValue', (date: string, kpiId: string, value: number | null) => {
+    if (!isDate(date) || typeof kpiId !== 'string') return;
+    report.setKpiValue(ctx.db, date, kpiId, value);
+  });
 
   // Windows
   h('hideWidget', () => hideWidget(ctx));

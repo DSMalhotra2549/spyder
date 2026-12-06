@@ -10,9 +10,11 @@ import {
   mergeOverride,
   nextBoundary,
   startOfDay,
+  workdayPct,
   workWindow,
 } from './schedule';
-import { DEFAULT_SCHEDULE, DEFAULT_SETTINGS } from './settings';
+import { accentCss, cleanSettings, DEFAULT_SCHEDULE, DEFAULT_SETTINGS } from './settings';
+import { tagOf } from './types';
 
 describe('schedule', () => {
   it('work windows with overrides and days off', () => {
@@ -116,6 +118,33 @@ describe('nudge (18)', () => {
 
   it('never outside a work session', () => {
     expect(run(seq(0, 900, 'distracting', false)).nudges).toEqual([]);
+  });
+
+  it('does not nudge on a productive app during the reset window', () => {
+    const r = run([...seq(0, 290, 'distracting'), ...seq(292, 310, 'productive')]);
+    expect(r.nudges).toEqual([]);
+    expect(r.distracted).toBe(false);
+    // Returning to a distracting app before 60 s still fires immediately.
+    const back = run([...seq(0, 290, 'distracting'), ...seq(292, 310, 'productive'), ...seq(312, 312, 'distracting')]);
+    expect(back.nudges).toEqual([312]);
+    expect(back.distracted).toBe(true);
+  });
+
+  it('workdayPct returns 0 on degenerate zero-width windows', () => {
+    expect(workdayPct(T(10), { startMs: T(10), endMs: T(10) })).toBe(0);
+  });
+
+  it('cleanSettings rejects non-finite widgetPos and accentCss rejects non-hex', () => {
+    expect(cleanSettings({ widgetPos: { x: NaN, y: 10 } })).toEqual({});
+    expect(cleanSettings({ widgetPos: { x: 10.6, y: 20.2, extra: 1 } })).toEqual({ widgetPos: { x: 11, y: 20 } });
+    expect(accentCss('#gggggg')).toBeNull();
+    expect(accentCss('#3fb27f')).toContain('#3fb27f');
+  });
+
+  it('tagOf rejects unknown stored tags', () => {
+    expect(tagOf({ kind: 'break', tag: 'nonprod' })).toBe('break');
+    expect(tagOf({ kind: 'break', tag: '' })).toBe('break');
+    expect(tagOf({ kind: 'open', tag: 'gym' })).toBe('work');
   });
 
   it('message', () => {

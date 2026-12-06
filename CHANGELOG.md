@@ -7,6 +7,22 @@ changed default, a migration, a new setting or a test-helper change. The full re
 
 Add an entry in the same commit as the change (see AGENTS.md → Commits).
 
+## 2026-12-06: Codebase audit — bug fixes, performance, hardening, and UI polish
+
+**What**
+- Distraction nudges no longer fire on productive apps during the 60 s reset window; sleep after a manual Stop no longer fills a gap, rebooting while asleep recovers the gap/sleep card, Stop rolls completed blocks before closing, and productive time can no longer go negative from sub-second rounding.
+- Capture clients (`ForegroundClient`, `ChromeUrlClient`, `Tracker`) handle `EPIPE`, stale replies, stop races, and failed DB writes cleanly; shutdown runs each cleanup step independently; the engine tick loop recovers from exceptions; `UrlHelper.exe` handles unsigned HWNDs and null windows safely.
+- Faster reports and lower CPU: SQLite indexes on hot columns (migration 016), prepared statement caching, pre-sorted rules and title patterns, bounded `activity` scans, cached `lastAnswer`, hoisted static tables in Week/Month, parallel app-icon loading, memoized Timeline/Visualizer runs, and paused Visualizer canvas when hidden or under `prefers-reduced-motion`.
+- UI and accessibility fixes: multi-task rows grow to fit (`min-h-11`), prompt times use tabular numerals, `AnswerInput` focus/blur-timer/key bugs and `PromptWindow` stale-closure bugs are fixed, sidebar `Keep working +{step}` updates live after Settings changes, `TimeRange` resets invalid times, `Visualizer` shows readable away labels, durations follow P102 (`dur`), and IPC/Electron security is tightened (`will-redirect`, default-deny permissions, `base-uri 'none'`, IPC input checks).
+- Scripts, hooks, and tests: fixed `nudge-shot.ts`, `install-local.ps1`, `soak.ts`, `build-helper.ps1`, `db-dump.ts`, `.githooks/pre-push`, `smoke.spec.ts` table list, `today-tags` screenshot collision, and DPI/timer assertions in `widget.spec.ts`; added main DB migration/repo unit tests and expanded `src/core/` ESLint purity rules.
+
+**Why**
+A full codebase audit turned up concrete reliability bugs, query/render hotspots, and minor UI/spec drifts across core, main, renderer, and tooling.
+
+**If you pull this**
+- Migration `016_indexes.sql` adds five `CREATE INDEX IF NOT EXISTS` indexes (`segments`, `distraction_flags`, `review_items`, `sleep`).
+- Run `npm run build:helper` if you haven't rebuilt `resources/UrlHelper.exe` yet.
+
 ## 2026-12-04: Tasks one row each (P109)
 
 **What**

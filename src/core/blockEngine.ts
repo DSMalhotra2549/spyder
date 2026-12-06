@@ -125,7 +125,7 @@ function apply(r: Run, ev: EngineEvent): void {
       r.st.away = null;
       r.emit({ awayEnded: { startMs: a.startMs, endMs: r.now } });
       if (a.reason === 'suspend' && fromStartup(r)) {
-        fillGap(r, a.startMs, r.now);
+        if (a.wasRunning) fillGap(r, a.startMs, r.now);
         autoStart(r, a.startMs);
       }
       return;
@@ -139,6 +139,7 @@ const validLength = (sec: number) => Number.isInteger(sec) && sec >= MIN_BLOCK_S
 function boot(r: Run, hb: { tsMs: number; state: EngineState } | null): void {
   // A heartbeat from before blocks (ADR-0011) has no `loop`; migration 003 already closed its session.
   if (hb && 'loop' in hb.state) {
+    const savedAway = hb.state.away;
     Object.assign(r.st, structuredClone(hb.state), { away: null, lastHeartbeatMs: hb.tsMs });
     const loop = r.st.loop;
     if (loop && r.now - hb.tsMs > FRESH_HEARTBEAT_MS) {
@@ -147,6 +148,10 @@ function boot(r: Run, hb: { tsMs: number; state: EngineState } | null): void {
       r.closeBlock(loop.block, hb.tsMs);
       fillGap(r, hb.tsMs, r.now);
       r.st.loop = null;
+      r.st.lastReminderMs = null;
+    } else if (!loop && savedAway?.reason === 'suspend' && savedAway.wasRunning && r.now - savedAway.startMs > FRESH_HEARTBEAT_MS) {
+      // Machine powered off or rebooted while asleep: still account for the gap/sleep (P95, P106).
+      fillGap(r, savedAway.startMs, r.now);
       r.st.lastReminderMs = null;
     }
   }
@@ -170,10 +175,11 @@ function endLoop(r: Run, loop: Loop, at: number): void {
   r.st.loop = null;
 }
 
-/** P76: sleep ends the loop at its start; waking starts a fresh one. */
+/** P76, P95: sleep ends any running loop at its start; waking fills the gap and (with Track from startup) starts fresh. */
 function sleep(r: Run, at: number): void {
+  const wasRunning = r.st.loop !== null;
   if (r.st.loop) endLoop(r, r.st.loop, at);
-  r.st.away = { startMs: at, reason: 'suspend' };
+  r.st.away = { startMs: at, reason: 'suspend', wasRunning };
   r.heartbeat();
 }
 
@@ -226,8 +232,10 @@ function tick(r: Run): void {
       // P76: each day stands on its own: the block running at midnight is cut there.
       const midnight = startOfDay(now);
       rollTo(r, loop, midnight);
-      r.closeBlock(loop.block, midnight);
-      loop.block = r.startBlock(midnight, loop.lengthSec);
+      if (loop.block.startedMs < midnight) {
+        r.closeBlock(loop.block, midnight);
+        loop.block = r.startBlock(midnight, loop.lengthSec);
+      }
     }
     loop = st.loop;
   }
@@ -287,6 +295,7 @@ function start(r: Run, lengthSec: number): void {
 function stop(r: Run): void {
   const st = r.st;
   if (!st.loop) return r.fail('The loop isn’t running');
+  rollTo(r, st.loop, r.now);
   r.closeBlock(st.loop.block, r.now);
   st.loop = null;
   st.cut = null;

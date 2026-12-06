@@ -43,6 +43,7 @@ export class EngineHost {
   /** Today's blocks waiting for an answer; recomputed when blocks or answers change. */
   private pending: PendingBlock[] = [];
   private asks: AskRow[] = [];
+  private cachedLastAnswer: string | null = null;
   private pendingDirty = true;
   private pendingDay = '';
   /** P98: the day the midnight card asks about; recomputed with the pending blocks. */
@@ -88,7 +89,11 @@ export class EngineHost {
   boot(): void {
     this.dispatch({ type: 'BOOT', heartbeat: repo.loadHeartbeat(this.app.db) });
     const loop = () => {
-      this.dispatch({ type: 'TICK' });
+      try {
+        this.dispatch({ type: 'TICK' });
+      } catch (e) {
+        console.error('[spyder] engine tick failed', e);
+      }
       // One real second normally; faster when the clock is sped up for tests, so timers stay accurate.
       const s = this.app.clock.scale;
       this.timer = setTimeout(loop, s > 1 ? Math.max(50, 1000 / s) : 1000);
@@ -167,10 +172,11 @@ export class EngineHost {
    */
   answer(answers: repo.BlockAnswer[]): Result {
     const clean: { id: string; answer: string | null; tag: Tag; efficiency?: repo.BlockAnswer['efficiency'] }[] = [];
+    const dates = new Set<string>();
     const running = this.state.loop?.block.id;
     for (const a of answers) {
       if (a.id === running) return { error: 'invalid', message: 'The running block can’t be answered until it ends' };
-      const row = this.app.db.get<{ kind: string; tag: string | null; deleted_ms: number | null }>('SELECT kind, tag, deleted_ms FROM sessions WHERE id = ?', a.id);
+      const row = this.app.db.get<{ kind: string; tag: string | null; deleted_ms: number | null; started_ms: number }>('SELECT kind, tag, deleted_ms, started_ms FROM sessions WHERE id = ?', a.id);
       if (!row || row.deleted_ms !== null) return { error: 'invalid', message: 'No such block' };
       if (a.tag !== undefined && !TAGS.includes(a.tag)) return { error: 'invalid', message: 'No such tag' };
       const tag: Tag = a.tag ?? tagOf(row);
@@ -179,12 +185,10 @@ export class EngineHost {
       // P75, P108: only work and non-productive blocks are rated.
       if (a.efficiency != null && (!isEfficiency(a.efficiency) || !isWorkTag(tag))) return { error: 'invalid', message: 'Only a work block can be rated 25, 50, 75 or 100%' };
       clean.push({ id: a.id, answer: text, tag, ...(a.efficiency !== undefined && { efficiency: a.efficiency }) });
+      dates.add(dateKey(row.started_ms));
     }
     repo.writeAnswers(this.app.db, clean);
     for (const a of clean) this.gaps.delete(a.id);
-    const dates = new Set(
-      clean.map((a) => dateKey(this.app.db.get<{ s: number }>('SELECT started_ms AS s FROM sessions WHERE id = ?', a.id)!.s)),
-    );
     for (const d of dates) refreshReview(this.app.db, d, this.app.clock.now(), this.app.settings);
     this.dataChanged();
     return { ok: true };
@@ -267,6 +271,7 @@ export class EngineHost {
     const day = dateKey(now);
     if (this.pendingDirty || day !== this.pendingDay) {
       const from = startOfDay(now);
+      if (day !== this.pendingDay) this.awayLog = this.awayLog.filter((a) => a.endMs >= from);
       this.pending = repo.pendingBlocks(this.app.db, from, addDays(from, 1), [...this.gaps], GAP_ANSWER).map((b) => {
         const gap = this.gaps.has(b.id);
         return {
@@ -282,6 +287,7 @@ export class EngineHost {
       // P70: what these blocks used that still wants the user's label.
       const span = this.pending.length ? [Math.min(...this.pending.map((b) => b.startMs)), Math.max(...this.pending.map((b) => b.endMs))] : null;
       this.asks = span ? listToAsk(this.app.db, span[0], span[1]) : [];
+      this.cachedLastAnswer = this.pending.length ? repo.lastAnswer(this.app.db) : null;
       this.reflect = reflectDay(this.app.db, now);
       this.sleep = pendingSleep(this.app.db, now);
       const last = answeredToday(this.app.db, now, GAP_ANSWER) ? null : lastDay(this.app.db, now);
@@ -311,7 +317,7 @@ export class EngineHost {
   promptState(): PromptVM | null {
     const pending = this.pendingBlocks();
     const canContinue = !this.state.loop && !!this.state.cut && dateKey(this.state.cut.atMs) === dateKey(this.app.clock.now());
-    if (pending.length) return accountView(pending, repo.lastAnswer(this.app.db), canContinue, this.asks, this.improves);
+    if (pending.length) return accountView(pending, this.cachedLastAnswer, canContinue, this.asks, this.improves);
     // P106: then last night's sleep.
     const sl = this.sleep;
     if (sl) return sleepView(sl.id, sl.offStartMs, sl.offEndMs);

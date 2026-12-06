@@ -7,7 +7,7 @@ import { launch, shot, type Launched } from './helpers';
 const TABLES = [
   'schema_migrations', 'projects', 'sessions', 'segments', 'away_periods', 'activity', 'distraction_flags',
   'rules', 'title_patterns', 'schedule', 'day_overrides', 'reviews', 'review_items', 'kpis', 'kpi_values',
-  'settings', 'heartbeat',
+  'settings', 'heartbeat', 'merges', 'reflections', 'app_paths', 'sleep',
 ];
 
 let s: Launched;

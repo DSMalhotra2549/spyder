@@ -15,9 +15,10 @@ export function rememberAppPath(db: Db, exe: string, path: string): void {
 
 /** Icons (PNG data URLs) of the exes whose program file is known; the rest are left out. */
 export async function appIcons(db: Db, exes: string[]): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-  for (const exe of new Set(exes)) {
-    if (!icons.has(exe)) {
+  const uniq = [...new Set(exes)];
+  const missing = uniq.filter((exe) => !icons.has(exe));
+  await Promise.all(
+    missing.map(async (exe) => {
       const row = db.get<{ path: string }>('SELECT path FROM app_paths WHERE exe = ?', exe);
       let url: string | null = null;
       if (row) {
@@ -29,7 +30,10 @@ export async function appIcons(db: Db, exes: string[]): Promise<Record<string, s
         }
       }
       icons.set(exe, url);
-    }
+    }),
+  );
+  const out: Record<string, string> = {};
+  for (const exe of uniq) {
     const url = icons.get(exe);
     if (url) out[exe] = url;
   }

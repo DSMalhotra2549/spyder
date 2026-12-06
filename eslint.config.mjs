@@ -4,7 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import { defineConfig } from 'eslint/config';
 
 export default defineConfig(
-  { ignores: ['node_modules', 'out', 'dist', 'release', 'coverage', 'tests/e2e/__shots__', 'resources'] },
+  { ignores: ['node_modules', 'out', 'dist', 'release', 'coverage', 'tests/e2e/__shots__', 'test-results', 'resources'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -21,7 +21,23 @@ export default defineConfig(
     files: ['src/core/**/*.ts'],
     ignores: ['src/core/**/*.test.ts'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: ['electron', 'node:*', 'fs', 'path'] }],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            'electron',
+            'node:*',
+            'fs',
+            'path',
+            'os',
+            'crypto',
+            'child_process',
+            '../main*',
+            '../renderer*',
+            '../preload*',
+          ],
+        },
+      ],
       'no-restricted-properties': ['error', { object: 'Date', property: 'now', message: 'Use ctx.now (ADR-0006).' }],
     },
   },

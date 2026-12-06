@@ -6,6 +6,10 @@ import { cpus } from 'node:os';
 import { launch } from '../tests/e2e/helpers.ts';
 
 const minutes = Number(process.argv[2] ?? 10);
+if (!Number.isFinite(minutes) || minutes <= 0) {
+  console.error('Usage: npx tsx scripts/soak.ts [minutes>0]');
+  process.exit(1);
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Sample {
@@ -22,9 +26,10 @@ $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId
 $ids = @(${rootPid}); $i = 0
 while ($i -lt $ids.Count) { $p = $ids[$i]; $ids += @($all | Where-Object { $_.ParentProcessId -eq $p } | ForEach-Object { $_.ProcessId }); $i++ }
 $ps = Get-Process -Id $ids -ErrorAction SilentlyContinue
-'{0} {1} {2}' -f ($ps | Measure-Object -Property TotalProcessorTime -Sum).Count, (($ps | ForEach-Object { $_.TotalProcessorTime.TotalSeconds }) | Measure-Object -Sum).Sum, (($ps | Measure-Object -Property WorkingSet64 -Sum).Sum / 1MB)`;
-  const out = spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).stdout.trim();
-  const [procs, cpuSec, wsMb] = out.split(' ').map(Number);
+[string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0} {1} {2}', ($ps | Measure-Object -Property TotalProcessorTime -Sum).Count, (($ps | ForEach-Object { $_.TotalProcessorTime.TotalSeconds }) | Measure-Object -Sum).Sum, (($ps | Measure-Object -Property WorkingSet64 -Sum).Sum / 1MB))`;
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`sample failed: ${r.stderr}`);
+  const [procs, cpuSec, wsMb] = r.stdout.trim().split(' ').map(Number);
   return { t: Date.now(), cpuSec, wsMb, procs };
 }
 

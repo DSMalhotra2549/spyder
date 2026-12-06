@@ -10,7 +10,7 @@ const POLL_MS = 5000;
 /** Seconds since the last input (simulated, faked or real). */
 export type IdleSource = () => number;
 
-export function startIdle(app: AppCtx, host: EngineHost): IdleSource {
+export function startIdle(app: AppCtx, host: EngineHost): { idleSec: IdleSource; stop: () => void } {
   /** debug.simulateIdle: clock time of the last input, or null for the real source. */
   let simulatedLastInput: number | null = null;
   // E2E runs set this so the real machine's idleness can't interfere with scripted scenarios.
@@ -38,10 +38,12 @@ export function startIdle(app: AppCtx, host: EngineHost): IdleSource {
     if (idle >= threshold && !st.away) begin('idle', app.clock.now() - idle * 1000);
     else if (idle < threshold && st.away?.reason === 'idle') end();
   };
-  setInterval(poll, POLL_MS);
+  const timer = setInterval(poll, POLL_MS);
 
-  powerMonitor.on('suspend', () => begin('suspend'));
-  powerMonitor.on('lock-screen', () => begin('lock'));
+  const onSuspend = () => begin('suspend');
+  const onLock = () => begin('lock');
+  powerMonitor.on('suspend', onSuspend);
+  powerMonitor.on('lock-screen', onLock);
   powerMonitor.on('resume', end);
   powerMonitor.on('unlock-screen', end);
 
@@ -53,5 +55,12 @@ export function startIdle(app: AppCtx, host: EngineHost): IdleSource {
   addDebugHook('simulateResume', end);
   addDebugHook('simulateLock', () => begin('lock'));
   addDebugHook('simulateUnlock', end);
-  return idleSec;
+  const stop = () => {
+    clearInterval(timer);
+    powerMonitor.off('suspend', onSuspend);
+    powerMonitor.off('lock-screen', onLock);
+    powerMonitor.off('resume', end);
+    powerMonitor.off('unlock-screen', end);
+  };
+  return { idleSec, stop };
 }

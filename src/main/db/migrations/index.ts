@@ -10,6 +10,7 @@ import appPaths from './008_app_paths.sql?raw';
 import sleep from './013_sleep.sql?raw';
 import nonprodWaste from './014_nonprod_waste.sql?raw';
 import blockTasks from './015_block_tasks.sql?raw';
+import indexes from './016_indexes.sql?raw';
 import type { Migration } from '../migrate';
 
 export const MIGRATIONS: Migration[] = [
@@ -24,4 +25,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 13, sql: sleep },
   { version: 14, sql: nonprodWaste },
   { version: 15, sql: blockTasks },
+  { version: 16, sql: indexes },
 ];

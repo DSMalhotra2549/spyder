@@ -17,8 +17,12 @@ export const storedTag = (t: Tag): { kind: 'open' | 'break'; tag: string | null 
   tag: t === 'work' || t === 'break' ? null : t,
 });
 /** A block's tag from its stored kind and `sessions.tag`. */
-export const tagOf = (x: { kind: string; tag?: string | null }): Tag =>
-  x.kind === 'break' ? ((x.tag as Tag | null | undefined) ?? 'break') : x.tag === 'nonprod' ? 'nonprod' : 'work';
+export const tagOf = (x: { kind: string; tag?: string | null }): Tag => {
+  if (x.kind === 'break') {
+    return x.tag === 'gym' || x.tag === 'food' || x.tag === 'waste' ? x.tag : 'break';
+  }
+  return x.tag === 'nonprod' ? 'nonprod' : 'work';
+};
 /** P75: the user's own rating of a work block, picked in the prompt or on Today. */
 export const EFFICIENCIES = [25, 50, 75, 100] as const;
 export type Efficiency = (typeof EFFICIENCIES)[number];
@@ -56,7 +60,7 @@ export interface EngineState {
   reminder: boolean;
   lastReminderMs: number | null;
   /** The user is away right now (idle, lock, sleep); only a hint for accounting (P61). */
-  away: { startMs: number; reason: AwayReason } | null;
+  away: { startMs: number; reason: AwayReason; wasRunning?: boolean } | null;
   reviewOpenedFor: string | null;
   lastHeartbeatMs: number | null;
 }
@@ -136,19 +140,6 @@ export interface SleepRow {
   offStartMs: number;
   offEndMs: number;
   createdMs: number;
-}
-export interface AwayInsertRow {
-  id: string;
-  startMs: number;
-  endMs: number;
-  reason: AwayReason;
-  interruptedSessionId: string | null;
-}
-export interface AwayUpdateRow {
-  id: string;
-  classification: AwayClassification;
-  label: string | null;
-  classifiedMs: number;
 }
 
 export type Effect =

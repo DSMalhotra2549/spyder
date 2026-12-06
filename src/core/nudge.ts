@@ -43,7 +43,7 @@ export function stepNudge(
     }
   }
   const distractedFor = st.distractStartMs === null ? 0 : s.tsMs - st.distractStartMs;
-  const isDistracted = st.distractStartMs !== null && distractedFor >= cfg.nudgeAfterSec * 1000;
+  const isDistracted = s.category === 'distracting' && st.distractStartMs !== null && distractedFor >= cfg.nudgeAfterSec * 1000;
   let nudge: Nudge | null = null;
   if (isDistracted && (st.lastNudgeMs === null || s.tsMs - st.lastNudgeMs >= cfg.nudgeRepeatSec * 1000)) {
     nudge = { target: s.target, continuousSec: Math.round(distractedFor / 1000) };

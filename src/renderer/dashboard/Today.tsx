@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { alikeRuns, appSlot, dayLog, neighbours, type AppRow, type LogEntry, type SessionLine } from '../../core/aggregate';
 import type { ActivityCategory } from '../../core/categorize';
-import { fmtDuration, fmtTime } from '../../core/format';
+import { fmtTime } from '../../core/format';
 import type { DayVM } from '../../core/review';
 import { QUALITY_LABEL } from '../../core/sleep';
 import { splitTasks } from '../../core/tasks';
@@ -71,7 +71,7 @@ function TodayBody({ vm, reload }: { vm: DayVM; reload: () => Promise<void> }) {
 
         {s.offHoursActivitySec > 0 && (
           <p data-testid="off-hours-note" className="-mt-4 text-[12px] text-faint">
-            {fmtDuration(s.offHoursActivitySec)} of activity outside work hours
+            {dur(s.offHoursActivitySec)} of activity outside work hours
             {s.scope === 'work_hours' ? ' (not in the percentages)' : ''}.
           </p>
         )}
@@ -114,7 +114,7 @@ function StatRow({ vm, t }: { vm: DayVM; t: ReturnType<typeof statTexts> }) {
           label="Sleep"
           id="stat-sleep"
           icon={statIcon('moon', 'icon-sleep')}
-          value={fmtDuration(Math.round((vm.sleep.wakeMs - vm.sleep.bedMs) / 1000))}
+          value={dur(Math.round((vm.sleep.wakeMs - vm.sleep.bedMs) / 1000))}
           sub={`${span(vm.sleep.bedMs, vm.sleep.wakeMs)}${vm.sleep.quality ? ` · ${QUALITY_LABEL[vm.sleep.quality]}` : ''}`}
         />
       )}
@@ -135,7 +135,7 @@ function mergeProblem(chosen: SessionLine[], log: LogEntry[]): string | null {
   if (chosen.some((x) => x.running)) return 'The running block can’t be edited until it ends';
   if (!neighbours(log, chosen.map((x) => x.id))) return 'Only blocks next to each other can be merged';
   const tags = new Set(chosen.map((x) => x.tag));
-  if ([...tags].some(isWorkTag) && [...tags].some((t) => !isWorkTag(t))) return 'A break can’t be merged with work blocks. Change their tags first.';
+  if ([...tags].some(isWorkTag) && [...tags].some((t) => !isWorkTag(t) && t !== 'waste')) return 'A break can’t be merged with work blocks. Change their tags first.';
   if (tags.size > 1) return 'Blocks with different tags can’t be merged. Change their tags first.';
   return null;
 }
@@ -372,7 +372,7 @@ function BlockLog({ vm, reload, picked, onPick }: { vm: DayVM; reload: () => Pro
   );
 }
 
-const rowCls = 'group flex h-11 items-center gap-3 rounded-[10px] pr-2 pl-3 text-[13px] transition-colors duration-150';
+const rowCls = 'group flex min-h-11 items-center gap-3 rounded-[10px] pr-2 pl-3 text-[13px] transition-colors duration-150';
 
 function Check({ on, onChange, label, disabled }: { on: boolean; onChange: () => void; label: string; disabled?: boolean }) {
   return (
@@ -465,7 +465,7 @@ function BlockRow({
   const text = answerText(x);
   // P105: a block's tasks show one per line.
   const tasks = splitTasks(text);
-  const unanswered = x.kind !== 'break' && x.name === null;
+  const unanswered = isWorkTag(x.tag) && x.name === null;
   return (
     <li
       ref={ref}
@@ -488,7 +488,7 @@ function BlockRow({
       <span className="w-[92px] shrink-0 text-muted tabular">{span(x.startMs, x.endMs, x.running)}</span>
       <span
         className={clsx('w-[3px] shrink-0', joinedPrev || joinedNext ? 'self-stretch' : 'h-4 rounded-pill', joinedPrev && !joinedNext && 'mb-2', joinedNext && !joinedPrev && 'mt-2')}
-        style={{ background: blockColor(x), opacity: x.kind === 'break' ? 0.5 : 1 }}
+        style={{ background: blockColor(x), opacity: isWorkTag(x.tag) ? 1 : 0.5 }}
       />
       <span className="flex min-w-0 flex-1 items-center gap-2">
         {x.running ? (
@@ -676,14 +676,22 @@ function AnswerPanel({
   onSave: (answer: string | null, tag?: Tag) => Promise<void>;
   onCancel: () => void;
 }) {
-  const allBreaks = chosen.every((x) => x.kind === 'break');
+  const allNonWork = chosen.every((x) => !isWorkTag(x.tag));
+  const allBreaks = chosen.every((x) => !isWorkTag(x.tag) && x.tag !== 'waste');
   const names = new Set(chosen.map(ownAnswer));
   const common = names.size === 1 ? [...names][0] : null;
   const [text, setText] = useState(common ?? '');
   const [error, setError] = useState<string | null>(null);
   const total = chosen.reduce((t, x) => t + x.daySec, 0);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
   const save = async (tag?: Tag) => {
-    if (!text.trim() && !(tag === 'break' || allBreaks)) return setError('Say what you did, or pick Break');
+    if (!text.trim() && !(tag === 'break' || allNonWork)) return setError('Say what you did, or pick Break');
     setError(null);
     await onSave(text.trim() || null, tag);
   };
@@ -768,7 +776,7 @@ function TagSelect({
           </option>
         ))}
       </select>
-      <svg className="pointer-events-none absolute right-2 text-faint opacity-0 transition-opacity group-hover:opacity-100" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+      <svg className="pointer-events-none absolute right-2 text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
         <path d="M2.5 4 5 6.5 7.5 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
@@ -828,7 +836,7 @@ function EfficiencySelect({
           </option>
         ))}
       </select>
-      <svg className="pointer-events-none absolute right-2 text-faint opacity-0 transition-opacity group-hover:opacity-100" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+      <svg className="pointer-events-none absolute right-2 text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
         <path d="M2.5 4 5 6.5 7.5 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
@@ -992,7 +1000,7 @@ function Distractions({ vm, t }: { vm: DayVM; t: ReturnType<typeof statTexts> })
               <span className="h-2 w-2 shrink-0 rounded-full bg-red" />
               <span className="w-12 text-muted tabular">{fmtTime(f.tsMs)}</span>
               <span className="min-w-0 flex-1 truncate">{f.target}</span>
-              <span className="text-muted tabular">{fmtDuration(f.continuousSec)} straight</span>
+              <span className="text-muted tabular">{dur(f.continuousSec)} straight</span>
             </li>
           ))}
         </ul>

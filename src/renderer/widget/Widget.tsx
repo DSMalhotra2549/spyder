@@ -7,8 +7,19 @@ import type { WidgetPayload } from '../../preload/api';
 function useWidget(): WidgetPayload | null {
   const [w, setW] = useState<WidgetPayload | null>(null);
   useEffect(() => {
-    void window.spyder.getWidget().then(setW);
-    return window.spyder.onWidget(setW);
+    let alive = true;
+    let pushed = false;
+    const off = window.spyder.onWidget((next) => {
+      pushed = true;
+      setW(next);
+    });
+    void window.spyder.getWidget().then((init) => {
+      if (alive && !pushed) setW(init);
+    });
+    return () => {
+      alive = false;
+      off();
+    };
   }, []);
   return w;
 }

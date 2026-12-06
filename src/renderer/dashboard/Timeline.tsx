@@ -1,11 +1,12 @@
 // Day timeline, two tracks (P55, P64, P77): blocks by whether they're accounted for, breaks and away muted, untracked hatched,
 // the app track under it (P77: each app or site its own colour, every switch shown), distraction flags above. Hover shows details; clicking a
 // session picks it (Today highlights its row in the session log).
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { appRuns, appSlot, type DaySummary } from '../../core/aggregate';
-import { fmtDuration, fmtTime } from '../../core/format';
+import { fmtTime } from '../../core/format';
 import { isWorkTag, TAG_LABEL, type Tag } from '../../core/types';
 import { CAT_COLOR, CAT_LABEL } from './parts';
+import { dur } from './stats';
 
 export const AWAY_LABEL: Record<string, string> = {
   break: 'Break',
@@ -54,10 +55,10 @@ export function blockColor(x: { tag: Tag; name: string | null }): string {
 
 /** What a block was spent on, as shown everywhere (P60, P66, P74). A break without an answer of its own reads its tag. */
 export const answerText = (x: { kind: string; tag?: Tag; name: string | null }) =>
-  x.kind === 'break' && (x.name === null || x.name === 'Break') ? TAG_LABEL[x.tag ?? 'break'] : (x.name ?? 'Not accounted for');
+  !(x.tag ? isWorkTag(x.tag) : x.kind !== 'break') && (x.name === null || x.name === 'Break') ? TAG_LABEL[x.tag ?? 'break'] : (x.name ?? 'Not accounted for');
 
 /** The block's own answer text, for editing: a break stored as just "Break" has none (P66). */
-export const ownAnswer = (x: { kind: string; name: string | null }) => (x.kind === 'break' && x.name === 'Break' ? null : x.name);
+export const ownAnswer = (x: { kind: string; tag?: Tag; name: string | null }) => (!(x.tag ? isWorkTag(x.tag) : x.kind !== 'break') && x.name === 'Break' ? null : x.name);
 
 /** An app's colour on the app track: the user's pick (P79), else its fixed automatic slot (P77). */
 export const appColor = (picked: Record<string, string>, key: string, slot: number) => picked[key] ?? `var(--color-app-${slot + 1})`;
@@ -77,15 +78,34 @@ const LEGEND_MAX = 12;
 const APP_COLORS_EVENT = 'spyder:app-colors';
 export function useAppColors() {
   const [picked, setPicked] = useState<Record<string, string>>({});
+  const latest = useRef<Record<string, string>>({});
   useEffect(() => {
-    void window.spyder.getSettings().then((s) => setPicked(s.appColors));
-    const on = (e: Event) => setPicked((e as CustomEvent<Record<string, string>>).detail);
+    let alive = true;
+    let pushed = false;
+    const on = (e: Event) => {
+      pushed = true;
+      const next = (e as CustomEvent<Record<string, string>>).detail;
+      latest.current = next;
+      setPicked(next);
+    };
     window.addEventListener(APP_COLORS_EVENT, on);
-    return () => window.removeEventListener(APP_COLORS_EVENT, on);
+    void window.spyder.getSettings().then((s) => {
+      if (alive && !pushed) {
+        latest.current = s.appColors;
+        setPicked(s.appColors);
+      }
+    });
+    return () => {
+      alive = false;
+      window.removeEventListener(APP_COLORS_EVENT, on);
+    };
   }, []);
   const pick = async (key: string, hex: string) => {
-    const cur = (await window.spyder.getSettings()).appColors;
-    const next = (await window.spyder.setSettings({ appColors: { ...cur, [key]: hex } })).appColors;
+    const merged = { ...latest.current, [key]: hex };
+    latest.current = merged;
+    window.dispatchEvent(new CustomEvent(APP_COLORS_EVENT, { detail: merged }));
+    const next = (await window.spyder.setSettings({ appColors: merged })).appColors;
+    latest.current = next;
     window.dispatchEvent(new CustomEvent(APP_COLORS_EVENT, { detail: next }));
   };
   return [picked, pick] as const;
@@ -150,10 +170,12 @@ export function Timeline({
     : apps
       ? { flag: 4, track: { y: 9, h: 30 }, strip: { y: 43, h: 26 }, axis: 86 }
       : { flag: 4, track: { y: 9, h: 30 }, strip: { y: 43, h: 4 }, axis: 64 }; // P85: the thin category strip from before P77
-  const runs = apps ? appRuns(tl.activity) : [];
-  const byApp = new Map<string, { slot: number; ms: number }>();
-  for (const r of runs) byApp.set(r.key, { slot: r.slot, ms: (byApp.get(r.key)?.ms ?? 0) + r.endMs - r.startMs });
-  const legend = [...byApp].sort((a, b) => b[1].ms - a[1].ms || a[0].localeCompare(b[0]));
+  const runs = useMemo(() => (apps ? appRuns(tl.activity) : []), [apps, tl.activity]);
+  const legend = useMemo(() => {
+    const byApp = new Map<string, { slot: number; ms: number }>();
+    for (const r of runs) byApp.set(r.key, { slot: r.slot, ms: (byApp.get(r.key)?.ms ?? 0) + r.endMs - r.startMs });
+    return [...byApp].sort((a, b) => b[1].ms - a[1].ms || a[0].localeCompare(b[0]));
+  }, [runs]);
   const height = L.axis + 4;
   const hours: number[] = [];
   for (let t = t0; t <= t1; t += H) hours.push(t);
@@ -163,7 +185,7 @@ export function Timeline({
     const r = ref.current!.getBoundingClientRect();
     setTip({ x: e.clientX - r.left, y: e.clientY - r.top, lines });
   };
-  const span = (a: number, b: number) => `${fmtTime(a)}–${fmtTime(b)} · ${fmtDuration((b - a) / 1000)}`;
+  const span = (a: number, b: number) => `${fmtTime(a)}–${fmtTime(b)} · ${dur((b - a) / 1000)}`;
   const showNow = nowMs >= t0 && nowMs <= t1;
   const { y: ty, h: th } = L.track;
 
@@ -227,7 +249,7 @@ export function Timeline({
           const name = answerText(b);
           const isSel = selected === b.sessionId;
           const dim = selected !== null && !isSel;
-          const isBreak = b.kind === 'break';
+          const isBreak = !isWorkTag(b.tag);
           return (
             <rect
               key={`s${i}`}
@@ -295,7 +317,7 @@ export function Timeline({
             data-block="flag"
             d={`M ${x(f.tsMs) - 3.5} ${L.flag - 3} L ${x(f.tsMs) + 3.5} ${L.flag - 3} L ${x(f.tsMs)} ${L.flag + 3} Z`}
             fill="var(--color-red)"
-            onMouseMove={(e) => show(e, [`Distracted: ${f.target}`, `${fmtTime(f.tsMs)} · ${fmtDuration(f.continuousSec)} straight`])}
+            onMouseMove={(e) => show(e, [`Distracted: ${f.target}`, `${fmtTime(f.tsMs)} · ${dur(f.continuousSec)} straight`])}
           />
         ))}
       </svg>

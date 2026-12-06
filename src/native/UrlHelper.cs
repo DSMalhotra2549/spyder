@@ -36,8 +36,9 @@ static class UrlHelper
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Length == 2 && args[0] == "focus") return Focus(new IntPtr(long.Parse(args[1])));
-        if (args.Length == 2 && args[0] == "back") return Back(new IntPtr(long.Parse(args[1])));
+        ulong h;
+        if (args.Length == 2 && args[0] == "focus") return ulong.TryParse(args[1], out h) ? Focus(new IntPtr(unchecked((long)h))) : 1;
+        if (args.Length == 2 && args[0] == "back") return ulong.TryParse(args[1], out h) ? Back(new IntPtr(unchecked((long)h))) : 1;
         var stdout = Console.Out;
         string line;
         while ((line = Console.ReadLine()) != null)
@@ -105,7 +106,8 @@ static class UrlHelper
         if (refind || hwnd != cachedHwnd || cachedEdit == null)
         {
             cachedHwnd = hwnd;
-            cachedEdit = AutomationElement.FromHandle(hwnd).FindFirst(TreeScope.Descendants, OmniboxCondition);
+            var root = AutomationElement.FromHandle(hwnd);
+            cachedEdit = root == null ? null : root.FindFirst(TreeScope.Descendants, OmniboxCondition);
             if (cachedEdit == null) { cachedHwnd = IntPtr.Zero; return null; }
         }
         var vp = (ValuePattern)cachedEdit.GetCurrentPattern(ValuePattern.Pattern);

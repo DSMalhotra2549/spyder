@@ -26,7 +26,9 @@ const WAKE_SLACK_MS = 3_600_000;
  */
 export function resolveSleep(offEndMs: number, bedMin: number, wakeMin: number): { bedMs: number; wakeMs: number } {
   let wakeMs = atMinute(offEndMs, wakeMin);
-  if (wakeMs > offEndMs + WAKE_SLACK_MS) wakeMs = atMinute(addDays(offEndMs, -1), wakeMin);
+  const nextWakeMs = atMinute(addDays(offEndMs, 1), wakeMin);
+  if (nextWakeMs <= offEndMs + WAKE_SLACK_MS) wakeMs = nextWakeMs;
+  else if (wakeMs > offEndMs + WAKE_SLACK_MS) wakeMs = atMinute(addDays(offEndMs, -1), wakeMin);
   let bedMs = atMinute(wakeMs, bedMin);
   if (bedMs >= wakeMs) bedMs = atMinute(addDays(wakeMs, -1), bedMin);
   return { bedMs, wakeMs };

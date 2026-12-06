@@ -104,7 +104,7 @@ export const shot = (page: Page, name: string) => page.screenshot({ path: join(S
 
 /** `npm run seed` into a data dir (scripts/seed.ts). */
 export function seed(dataDir: string, days: number, to: string): void {
-  const r = spawnSync('npx', ['tsx', 'scripts/seed.ts', '--days', String(days), '--to', to], {
+  const r = spawnSync(`npx tsx scripts/seed.ts --days ${days} --to ${to}`, {
     cwd: ROOT,
     env: { ...process.env, SPYDER_DATA_DIR: dataDir },
     encoding: 'utf8',

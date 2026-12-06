@@ -1,6 +1,6 @@
 // Export dialog (plan Phase 7): presets, a custom range, then a save dialog in main.
 import clsx from 'clsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { addDays, dateKey, dayStartFromKey } from '../../core/schedule';
 import { weekStart } from '../../core/trends';
 import type { ExportResult } from '../../preload/api';
@@ -42,11 +42,17 @@ function ExportDialog({ initial, onClose }: { initial: Exclude<Preset, 'custom'>
   const [range, setRange] = useState<[string, string]>(['', '']);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
+  const dirty = useRef(false);
   useEffect(() => {
+    let alive = true;
     void window.spyder.getSettings().then((s) => {
+      if (!alive) return;
       setToday(s.today);
-      setRange(presetRange(initial, s.today));
+      if (!dirty.current) setRange(presetRange(initial, s.today));
     });
+    return () => {
+      alive = false;
+    };
   }, [initial]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -55,6 +61,7 @@ function ExportDialog({ initial, onClose }: { initial: Exclude<Preset, 'custom'>
   }, [onClose]);
 
   const pick = (p: Preset) => {
+    dirty.current = true;
     setPreset(p);
     setResult(null);
     if (p !== 'custom' && today) setRange(presetRange(p, today));
@@ -66,6 +73,8 @@ function ExportDialog({ initial, onClose }: { initial: Exclude<Preset, 'custom'>
     setResult(null);
     try {
       setResult(await window.spyder.exportData({ from, to }));
+    } catch {
+      setResult({ error: 'range' });
     } finally {
       setBusy(false);
     }
@@ -75,6 +84,7 @@ function ExportDialog({ initial, onClose }: { initial: Exclude<Preset, 'custom'>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onMouseDown={onClose}>
       <div
         role="dialog"
+        aria-modal="true"
         aria-label="Export"
         data-testid="export-dialog"
         className="w-[480px] rounded-card border border-border bg-surface p-5 shadow-xl"
@@ -113,6 +123,7 @@ function ExportDialog({ initial, onClose }: { initial: Exclude<Preset, 'custom'>
               value={from}
               max={today ?? undefined}
               onChange={(e) => {
+                dirty.current = true;
                 setPreset('custom');
                 setRange([e.target.value, to]);
               }}
@@ -127,6 +138,7 @@ function ExportDialog({ initial, onClose }: { initial: Exclude<Preset, 'custom'>
               value={to}
               max={today ?? undefined}
               onChange={(e) => {
+                dirty.current = true;
                 setPreset('custom');
                 setRange([from, e.target.value]);
               }}

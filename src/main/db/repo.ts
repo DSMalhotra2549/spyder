@@ -183,8 +183,8 @@ export function topApps(db: Db, startMs: number, endMs: number, limit = 3): stri
   return db
     .all<{ k: string }>(
       `SELECT COALESCE(domain, app_name) AS k, SUM(MIN(end_ms, ?) - MAX(start_ms, ?)) AS ms FROM activity
-        WHERE start_ms < ? AND end_ms > ? AND is_private = 0 GROUP BY k ORDER BY ms DESC LIMIT ?`,
-      endMs, startMs, endMs, startMs, limit,
+        WHERE start_ms >= ? AND start_ms < ? AND end_ms > ? AND is_private = 0 GROUP BY k ORDER BY ms DESC LIMIT ?`,
+      endMs, startMs, startMs - 86_400_000, endMs, startMs, limit,
     )
     .map((r) => r.k);
 }
@@ -216,10 +216,6 @@ export function writeAnswers(db: Db, answers: { id: string; answer: string | nul
   });
 }
 
-export function sessionRow(db: Db, id: string): { name: string | null; elapsed_sec: number; planned_sec: number | null } | undefined {
-  return db.get('SELECT name, elapsed_sec, planned_sec FROM sessions WHERE id = ?', id);
-}
-
 /** Earlier work answers starting with `prefix`, most recent first. */
 export function answerSuggestions(db: Db, prefix: string): string[] {
   return db
@@ -229,35 +225,6 @@ export function answerSuggestions(db: Db, prefix: string): string[] {
       `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`,
     )
     .map((r) => r.name);
-}
-
-export interface ProjectRow {
-  id: string;
-  name: string;
-  color: string;
-  archived: boolean;
-}
-
-export function listProjects(db: Db): ProjectRow[] {
-  return db
-    .all<{ id: string; name: string; color: string; archived: number }>(
-      'SELECT id, name, color, archived FROM projects ORDER BY name COLLATE NOCASE',
-    )
-    .map((r) => ({ ...r, archived: !!r.archived }));
-}
-
-export function saveProject(
-  db: Db,
-  p: { id?: string; name: string; color?: string; archived?: boolean },
-  nowMs: number,
-): ProjectRow {
-  const id = p.id ?? randomUUID();
-  db.run(
-    `INSERT INTO projects (id, name, color, archived, created_ms) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET name = excluded.name, color = excluded.color, archived = excluded.archived`,
-    id, p.name.trim(), p.color ?? '#7B61FF', p.archived ? 1 : 0, nowMs,
-  );
-  return listProjects(db).find((r) => r.id === id)!;
 }
 
 // ---- rules & flags -----------------------------------------------------------
@@ -330,13 +297,6 @@ export function saveTitlePattern(db: Db, p: { id?: string; match: TitlePattern['
 
 export function deleteTitlePattern(db: Db, id: string): void {
   db.run('DELETE FROM title_patterns WHERE id = ? AND is_default = 0', id);
-}
-
-export function awayRow(
-  db: Db,
-  id: string,
-): { start_ms: number; end_ms: number; interrupted_session_id: string | null } | undefined {
-  return db.get('SELECT start_ms, end_ms, interrupted_session_id FROM away_periods WHERE id = ?', id);
 }
 
 export function insertFlag(

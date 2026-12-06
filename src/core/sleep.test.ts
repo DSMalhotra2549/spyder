@@ -17,6 +17,10 @@ describe('a night’s sleep (P106)', () => {
     expect(resolveSleep(T(0, 30), 15 * 60, 23 * 60)).toEqual({ bedMs: T(15, 0, 0, 23), wakeMs: T(23, 0, 0, 23) });
   });
 
+  it('a wake time just after midnight within slack counts as the next day', () => {
+    expect(resolveSleep(T(23, 30), 15 * 60, 0)).toEqual({ bedMs: T(15), wakeMs: T(0, 0, 0, 25) });
+  });
+
   it('the card shows when the computer was off', () => {
     expect(sleepView('x', T(2, 28), T(14, 21))).toMatchObject({ view: 'sleep', title: 'How did you sleep?', body: 'Computer off 02:28–14:21' });
   });

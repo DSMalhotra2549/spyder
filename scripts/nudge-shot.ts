@@ -28,7 +28,7 @@ $bmp.Save('${file}', [System.Drawing.Imaging.ImageFormat]::Png)`;
 }
 
 async function main() {
-  const s = await launch();
+  const s = await launch({ env: { SPYDER_QUIET: '0', SPYDER_DEFAULTS: JSON.stringify({ trackFromStartup: true }) } });
   try {
     await s.widget.waitForTimeout(1500);
     const yt = { exe: 'chrome.exe', appName: 'Google Chrome', domain: 'youtube.com', title: 'Lofi - YouTube', browser: 'chrome' as const };

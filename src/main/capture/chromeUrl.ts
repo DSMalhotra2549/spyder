@@ -41,6 +41,7 @@ export class ChromeUrlClient {
     const p = spawn(exe, [], { windowsHide: true });
     this.proc = p;
     this.stale = 0;
+    p.stdin.on('error', () => undefined);
     createInterface({ input: p.stdout }).on('line', (line) => {
       if (this.stale > 0) {
         this.stale--;
@@ -80,7 +81,7 @@ export class ChromeUrlClient {
 
   private request(cmd: string): Promise<Reply | null> {
     const p = this.proc;
-    if (!p || this.pending) return Promise.resolve(null);
+    if (!p || this.pending || this.stale > 2 || p.stdin.destroyed) return Promise.resolve(null);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.stale++;
@@ -101,13 +102,10 @@ export class ChromeUrlClient {
     return { hwnd: r.hwnd, value: r.value ?? '' };
   }
 
-  async ping(): Promise<boolean> {
-    return (await this.request('ping'))?.ok === true;
-  }
-
   stop(): void {
     this.stopped = true;
     this.proc?.kill();
     this.proc = null;
+    this.settle(null);
   }
 }

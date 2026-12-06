@@ -1,5 +1,5 @@
 // Daily report numbers (plan §10, P25–P27, P30). Everything is clipped to the local day.
-import { categorize, type ActivityCategory, type Rule } from './categorize';
+import { decideSorted, sortRules, type ActivityCategory, type Rule } from './categorize';
 import { isIgnoredExe, type MatchType } from './defaults';
 import { addDays, dayStartFromKey } from './schedule';
 import type { Settings } from './settings';
@@ -182,7 +182,7 @@ export function gaps(from: number, to: number, cover: Block[], minMs = MIN_UNTRA
 export function appKey(a: ActivityFacts): string {
   if (a.isPrivate) return 'Private browsing';
   if (a.domain) return a.domain;
-  if (a.browser === 'firefox' && a.title) return `${a.exe === 'zen.exe' ? 'Zen' : 'Firefox'}: ${a.title}`;
+  if (a.browser === 'firefox' && a.title) return `${a.exe.toLowerCase() === 'zen.exe' ? 'Zen' : 'Firefox'}: ${a.title}`;
   return a.appName;
 }
 
@@ -225,16 +225,23 @@ export function daySummary(
   const d0 = dayStartFromKey(date);
   const d1 = addDays(d0, 1);
   const win = data.window;
-  const kindOf = new Map(data.sessions.map((s) => [s.id, s.kind]));
+  const sessionById = new Map(data.sessions.map((s) => [s.id, s]));
   const tagById = new Map(data.sessions.map((s) => [s.id, tagOf(s)]));
   const segEnd = (g: DaySegment) => g.endMs ?? Math.max(g.startMs, data.nowMs);
+  const sortedRules = sortRules(rules);
 
   // Segments clipped to the day.
   const daySegs = data.segments
     .map((g) => ({ ...g, s: Math.max(g.startMs, d0), e: Math.min(segEnd(g), d1) }))
     .filter((g) => g.e > g.s);
-  const work = daySegs.filter((g) => kindOf.get(g.sessionId) !== 'break');
-  const brk = daySegs.filter((g) => kindOf.get(g.sessionId) === 'break' && tagById.get(g.sessionId) !== 'waste');
+  const work = daySegs.filter((g) => {
+    const t = tagById.get(g.sessionId);
+    return t !== undefined && isWorkTag(t);
+  });
+  const brk = daySegs.filter((g) => {
+    const t = tagById.get(g.sessionId);
+    return t !== undefined && !isWorkTag(t) && t !== 'waste';
+  });
   const waste = daySegs.filter((g) => tagById.get(g.sessionId) === 'waste');
   const nonprod = work.filter((g) => tagById.get(g.sessionId) === 'nonprod');
 
@@ -247,10 +254,11 @@ export function daySummary(
   const segMs = (gs: typeof daySegs) => gs.reduce((t, g) => t + g.e - g.s, 0);
   const workMs = segMs(work) + awayMs((c) => c === 'meeting' || c === 'offline_work');
   const breakMs = segMs(brk) + awayMs((c) => c === 'break');
+  const nonprodMs = segMs(nonprod);
 
   const acts = data.activity
     .filter((a) => !isIgnoredExe(a.exe))
-    .map((a) => ({ a, s: Math.max(a.startMs, d0), e: Math.min(a.endMs, d1), cat: categorize(a, rules) }))
+    .map((a) => ({ a, s: Math.max(a.startMs, d0), e: Math.min(a.endMs, d1), cat: decideSorted(a, sortedRules).category }))
     .filter((x) => x.e > x.s);
 
   const workCatMs: Record<ActivityCategory, number> = { productive: 0, neutral: 0, distracting: 0, uncategorized: 0 };
@@ -260,9 +268,9 @@ export function daySummary(
 
   const workSec = sec(workMs);
   const distractingSec = sec(workCatMs.distracting);
-  const nonProductiveSec = sec(segMs(nonprod));
+  const nonProductiveSec = sec(nonprodMs);
   // P108: non-productive work isn't productive, distracting or not (its distraction is already in distractingSec).
-  const productiveSec = workSec - distractingSec - (nonProductiveSec - sec(nonprodDistractingMs));
+  const productiveSec = Math.max(0, sec(workMs - workCatMs.distracting - (nonprodMs - nonprodDistractingMs)));
   const scheduledSec = win ? sec(Math.min(win.endMs, d1) - Math.max(win.startMs, d0)) : 0;
 
   // Apps & sites in scope.
@@ -296,11 +304,23 @@ export function daySummary(
     .sort((a, b) => b.sec - a.sec || a.key.localeCompare(b.key));
 
   // Sessions touching the day.
+  const segsBySession = new Map<string, DaySegment[]>();
+  for (const g of data.segments) {
+    let list = segsBySession.get(g.sessionId);
+    if (!list) segsBySession.set(g.sessionId, (list = []));
+    list.push(g);
+  }
+  const daySegsBySession = new Map<string, typeof daySegs>();
+  for (const g of daySegs) {
+    let list = daySegsBySession.get(g.sessionId);
+    if (!list) daySegsBySession.set(g.sessionId, (list = []));
+    list.push(g);
+  }
   const sessions: SessionLine[] = data.sessions
     .map((s) => {
-      const segs = data.segments.filter((g) => g.sessionId === s.id);
+      const segs = segsBySession.get(s.id) ?? [];
       const elapsedSec = sec(segs.reduce((t, g) => t + segEnd(g) - g.startMs, 0));
-      const daySec = sec(daySegs.filter((g) => g.sessionId === s.id).reduce((t, g) => t + g.e - g.s, 0));
+      const daySec = sec((daySegsBySession.get(s.id) ?? []).reduce((t, g) => t + g.e - g.s, 0));
       const deltaSec = s.plannedSec !== null ? elapsedSec - s.plannedSec : null;
       return {
         id: s.id,
@@ -375,13 +395,13 @@ export function daySummary(
       .sort((a, b) => a.startMs - b.startMs),
     flags: data.flags.filter((f) => f.tsMs >= d0 && f.tsMs < d1).sort((a, b) => a.tsMs - b.tsMs),
     offHoursActivitySec: sec(offHoursMs),
-    unlabelledCount: sessions.filter((s) => s.name === null && s.kind !== 'break' && !s.running).length,
+    unlabelledCount: sessions.filter((s) => s.name === null && isWorkTag(s.tag) && !s.running).length,
     untracked,
     untrackedSec: untracked.reduce((t, b) => t + b.sec, 0),
     timeline: {
       segments: daySegs
         .map((g) => {
-          const s = data.sessions.find((x) => x.id === g.sessionId);
+          const s = sessionById.get(g.sessionId);
           return { sessionId: g.sessionId, kind: s?.kind ?? 'open', tag: s ? tagOf(s) : 'work', name: s?.name ?? null, startMs: g.s, endMs: g.e };
         })
         .sort((a, b) => a.startMs - b.startMs),
@@ -412,7 +432,7 @@ export type TimeSplitKey = 'work' | 'nonprod' | 'waste' | 'break' | 'gym' | 'foo
 export function timeSplit(
   s: Pick<DaySummary, 'workSec' | 'nonProductiveSec' | 'breakSec' | 'wasteSec' | 'untrackedSec' | 'sessions'>,
 ): { key: TimeSplitKey; sec: number }[] {
-  const unanswered = s.sessions.filter((x) => x.kind !== 'break' && x.name === null && !x.running).reduce((t, x) => t + x.daySec, 0);
+  const unanswered = s.sessions.filter((x) => isWorkTag(x.tag) && x.name === null && !x.running).reduce((t, x) => t + x.daySec, 0);
   const unansweredNonprod = s.sessions.filter((x) => x.tag === 'nonprod' && x.name === null && !x.running).reduce((t, x) => t + x.daySec, 0);
   const tagged = (t: Tag) => s.sessions.filter((x) => x.tag === t).reduce((n, x) => n + x.daySec, 0);
   const gym = tagged('gym');

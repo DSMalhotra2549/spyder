@@ -1,13 +1,13 @@
 // Loads a day's rows and builds the report view models (plan §10). No electron import, so the
 // e2e tests can compute the same numbers from the same DB.
 import { randomUUID } from 'node:crypto';
-import { daySummary, type DayData, type DaySummary } from '../core/aggregate';
+import { daySummary, type DayActivity, type DayData, type DaySummary } from '../core/aggregate';
+import type { Rule } from '../core/categorize';
 import { leftovers, type DayVM, type Kpi, type ReviewItem, type ReviewVM } from '../core/review';
-import { addDays, dateKey, dayStartFromKey, workWindow } from '../core/schedule';
-import type { Settings } from '../core/settings';
+import { addDays, dateKey, dayStartFromKey, workWindow, type DayOverride } from '../core/schedule';
+import type { ScheduleRow, Settings } from '../core/settings';
 import { streak } from '../core/streaks';
-import { relabelFirefox } from '../core/titlePatterns';
-import type { DayActivity } from '../core/aggregate';
+import { relabelFirefox, type TitlePattern } from '../core/titlePatterns';
 import { toAsk, type AskRow } from '../core/asks';
 import { dayLite, type RangeVM } from '../core/trends';
 import type { Db } from './db/db';
@@ -30,27 +30,41 @@ function rawActivity(db: Db, d0: number, d1: number): DayData['activity'] {
     }));
 }
 
-export function loadDayData(db: Db, date: string, nowMs: number): DayData {
+interface ReportStatic {
+  rules: Rule[];
+  patterns: TitlePattern[];
+  schedule: ScheduleRow[];
+  overrides: Map<string, DayOverride>;
+}
+
+const loadStatic = (db: Db): ReportStatic => ({
+  rules: repo.loadRules(db),
+  patterns: repo.loadTitlePatterns(db),
+  schedule: repo.loadSchedule(db),
+  overrides: repo.loadOverrides(db),
+});
+
+export function loadDayData(db: Db, date: string, nowMs: number, st?: ReportStatic): DayData {
   const d0 = dayStartFromKey(date);
   const d1 = addDays(d0, 1);
   const sessions = db
     .all<{
       id: string; kind: DayData['sessions'][number]['kind']; name: string | null; project_id: string | null;
-      pname: string | null; pcolor: string | null; planned_sec: number | null; status: DayData['sessions'][number]['status'];
+      planned_sec: number | null; status: DayData['sessions'][number]['status'];
       started_ms: number; ended_ms: number | null; end_reason: DayData['sessions'][number]['endReason']; tag: DayData['sessions'][number]['tag'];
       efficiency: number | null; merged: number;
     }>(
-      `SELECT s.id, s.kind, s.name, s.project_id, p.name AS pname, p.color AS pcolor, s.planned_sec, s.status,
+      `SELECT s.id, s.kind, s.name, s.project_id, s.planned_sec, s.status,
               s.started_ms, s.ended_ms, s.end_reason, s.tag, s.efficiency,
               EXISTS (SELECT 1 FROM merges m WHERE m.keep_id = s.id) AS merged
-         FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+         FROM sessions s
         WHERE s.deleted_ms IS NULL
           AND ((s.started_ms >= ? AND s.started_ms < ?)
            OR s.id IN (SELECT session_id FROM segments WHERE start_ms < ? AND COALESCE(end_ms, ?) > ?))`,
       d0, d1, d1, nowMs, d0,
     )
     .map((r) => ({
-      id: r.id, kind: r.kind, name: r.name, projectId: r.project_id, projectName: r.pname, projectColor: r.pcolor,
+      id: r.id, kind: r.kind, name: r.name, projectId: r.project_id, projectName: null, projectColor: null,
       plannedSec: r.planned_sec, status: r.status, startedMs: r.started_ms, endedMs: r.ended_ms, endReason: r.end_reason, tag: r.tag, efficiency: r.efficiency,
       merged: !!r.merged,
     }));
@@ -63,57 +77,60 @@ export function loadDayData(db: Db, date: string, nowMs: number): DayData {
         )
         .map((r) => ({ sessionId: r.session_id, startMs: r.start_ms, endMs: r.end_ms }))
     : [];
-  const away = db
-    .all<{ id: string; start_ms: number; end_ms: number; reason: DayData['away'][number]['reason']; classification: DayData['away'][number]['classification']; label: string | null }>(
-      'SELECT id, start_ms, end_ms, reason, classification, label FROM away_periods WHERE start_ms < ? AND end_ms > ?',
-      d1, d0,
-    )
-    .map((r) => ({ id: r.id, startMs: r.start_ms, endMs: r.end_ms, reason: r.reason, classification: r.classification, label: r.label }));
-  const activity = relabelFirefox(rawActivity(db, d0, d1), repo.loadTitlePatterns(db));
+  const activity = relabelFirefox(rawActivity(db, d0, d1), st?.patterns ?? repo.loadTitlePatterns(db));
   const flags = db
     .all<{ ts_ms: number; target: string; continuous_sec: number; session_id: string | null }>(
       'SELECT ts_ms, target, continuous_sec, session_id FROM distraction_flags WHERE ts_ms >= ? AND ts_ms < ?',
       d0, d1,
     )
     .map((r) => ({ tsMs: r.ts_ms, target: r.target, continuousSec: r.continuous_sec, sessionId: r.session_id }));
-  const window = workWindow(d0, repo.loadSchedule(db), repo.loadOverrides(db));
-  return { sessions, segments, away, activity, flags, window, nowMs };
+  const window = workWindow(d0, st?.schedule ?? repo.loadSchedule(db), st?.overrides ?? repo.loadOverrides(db));
+  return { sessions, segments, away: [], activity, flags, window, nowMs };
 }
 
-export function summaryFor(db: Db, date: string, nowMs: number, settings: Settings): DaySummary {
-  return daySummary(date, loadDayData(db, date, nowMs), repo.loadRules(db), settings);
+export function summaryFor(db: Db, date: string, nowMs: number, settings: Settings, st?: ReportStatic): DaySummary {
+  const s = st ?? loadStatic(db);
+  return daySummary(date, loadDayData(db, date, nowMs, s), s.rules, settings);
 }
 
 /** Current streak as of today (P27). Days after today never count. */
-export function currentStreak(db: Db, nowMs: number, settings: Settings): number {
+export function currentStreak(db: Db, nowMs: number, settings: Settings, st?: ReportStatic, known?: Map<string, boolean>): number {
   const today = dateKey(nowMs);
-  const schedule = repo.loadSchedule(db);
-  const overrides = repo.loadOverrides(db);
+  const s = st ?? loadStatic(db);
   return streak(today, (key) => {
-    const scheduled = workWindow(dayStartFromKey(key), schedule, overrides) !== null;
-    return { scheduled, goalMet: scheduled && summaryFor(db, key, nowMs, settings).goalMet };
+    const scheduled = workWindow(dayStartFromKey(key), s.schedule, s.overrides) !== null;
+    if (!scheduled) return { scheduled: false, goalMet: false };
+    const cached = known?.get(key);
+    return { scheduled: true, goalMet: cached ?? summaryFor(db, key, nowMs, settings, s).goalMet };
   });
 }
 
 export function dayVM(db: Db, date: string | undefined, nowMs: number, settings: Settings): DayVM {
   const today = dateKey(nowMs);
   const d = date ?? today;
-  return { date: d, today, nowMs, summary: summaryFor(db, d, nowMs, settings), streak: currentStreak(db, nowMs, settings), sleep: sleepOn(db, d) };
+  const st = loadStatic(db);
+  const summary = summaryFor(db, d, nowMs, settings, st);
+  return { date: d, today, nowMs, summary, streak: currentStreak(db, nowMs, settings, st, new Map([[d, summary.goalMet]])), sleep: sleepOn(db, d) };
 }
 
 /** Week / Month pages: one DayLite per date in [from, to] (inclusive). */
 export function rangeVM(db: Db, from: string, to: string, nowMs: number, settings: Settings): RangeVM {
   const today = dateKey(nowMs);
+  const st = loadStatic(db);
   const days = [];
+  const known = new Map<string, boolean>();
   for (let ms = dayStartFromKey(from); dateKey(ms) <= to && days.length < 62; ms = addDays(ms, 1)) {
-    days.push(dayLite(summaryFor(db, dateKey(ms), nowMs, settings), today));
+    const key = dateKey(ms);
+    const sum = summaryFor(db, key, nowMs, settings, st);
+    known.set(key, sum.goalMet);
+    days.push(dayLite(sum, today));
   }
   return {
     from,
     to,
     today,
     days,
-    streak: currentStreak(db, nowMs, settings),
+    streak: currentStreak(db, nowMs, settings, st, known),
     kpis: listKpis(db).filter((k) => !k.archived).map(({ id, name, unit }) => ({ id, name, unit })),
     kpiValues: db
       .all<{ date: string; kpi_id: string; value: number }>('SELECT date, kpi_id, value FROM kpi_values WHERE date >= ? AND date <= ? ORDER BY date', from, to)
@@ -123,11 +140,12 @@ export function rangeVM(db: Db, from: string, to: string, nowMs: number, setting
 
 /** P70: apps and sites still waiting for the user's own label, from their time in [fromMs, toMs) (default: all time). */
 export function listToAsk(db: Db, fromMs = 0, toMs = Number.MAX_SAFE_INTEGER, minSec?: number): AskRow[] {
+  const lower = fromMs > 0 ? Math.max(0, fromMs - DAY_MS) : 0;
   const rows = db
     .all<{ exe: string; app_name: string; title: string | null; domain: string | null; browser: DayActivity['browser']; is_private: number; ms: number }>(
       `SELECT exe, app_name, title, domain, browser, is_private, SUM(MIN(end_ms, ?) - MAX(start_ms, ?)) AS ms FROM activity
-        WHERE start_ms < ? AND end_ms > ? GROUP BY exe, app_name, title, domain, browser, is_private`,
-      toMs, fromMs, toMs, fromMs,
+        WHERE start_ms >= ? AND start_ms < ? AND end_ms > ? GROUP BY exe, app_name, title, domain, browser, is_private`,
+      toMs, fromMs, lower, toMs, fromMs,
     )
     .map((r) => ({ exe: r.exe, appName: r.app_name, title: r.title, domain: r.domain, browser: r.browser, isPrivate: !!r.is_private, ms: r.ms }));
   return toAsk(relabelFirefox(rows, repo.loadTitlePatterns(db)), repo.loadRules(db), minSec);

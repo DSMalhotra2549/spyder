@@ -20,13 +20,21 @@ export class ForegroundClient {
   available = true;
   private proc: UtilityProcess | null = null;
   private pending: ((r: ProbeReply | null) => void) | null = null;
+  private stale = 0;
   private restarts: number[] = [];
   private restartTimer: NodeJS.Timeout | undefined;
   private stopped = false;
 
   start(): void {
     const p = utilityProcess.fork(join(__dirname, 'foregroundProbe.js'), [], { serviceName: 'spyder-probe' });
-    p.on('message', (m: ProbeReply) => this.settle(m));
+    this.stale = 0;
+    p.on('message', (m: ProbeReply) => {
+      if (this.stale > 0) {
+        this.stale--;
+        return;
+      }
+      this.settle(m);
+    });
     p.on('exit', (code) => {
       if (this.proc !== p) return;
       this.proc = null;
@@ -59,9 +67,12 @@ export class ForegroundClient {
   /** The foreground window, or null if unavailable / probe busy or restarting. */
   sample(): Promise<Foreground | null> {
     const p = this.proc;
-    if (!p || this.pending) return Promise.resolve(null);
+    if (!p || this.pending || this.stale > 2) return Promise.resolve(null);
     return new Promise((resolve) => {
-      const timer = setTimeout(() => this.settle(null), TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        this.stale++;
+        this.settle(null);
+      }, TIMEOUT_MS);
       this.pending = (r) => {
         clearTimeout(timer);
         if (!r?.ok || !r.path) return resolve(null);
@@ -81,5 +92,6 @@ export class ForegroundClient {
     clearTimeout(this.restartTimer);
     this.proc?.kill();
     this.proc = null;
+    this.settle(null);
   }
 }

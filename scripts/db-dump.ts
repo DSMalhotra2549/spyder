@@ -10,7 +10,7 @@ if (!existsSync(file)) {
   console.error(`No database at ${file}`);
   process.exit(1);
 }
-const db = new Db(file);
+const db = new Db(file, { readOnly: true });
 console.log(`Database: ${file}\n`);
 
 const tables = db

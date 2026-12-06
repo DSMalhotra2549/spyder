@@ -338,7 +338,7 @@ test('tags: Work/Break apart from the answer, per row and in bulk; merge needs o
   await d.getByTestId('edit-save').click();
   expect(kindName('nap on the couch')).toEqual([{ kind: 'break', name: 'nap on the couch' }]);
   await d.mouse.move(0, 0);
-  await shot(d, 'today-tags');
+  await shot(d, 'today-tag-break');
 
   // Bulk: tick two blocks and tag them; Undo puts them back.
   for (const r of await rows(d, 'Replying to emails').all()) await r.getByTestId('block-check').click();

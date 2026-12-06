@@ -213,7 +213,7 @@ function BarTip({
   const d = byDate.get(payload?.[0]?.payload?.date ?? '');
   if (!active || !d) return null;
   return (
-    <div className="rounded-chip border border-border-strong bg-surface-2 px-3 py-2 text-[12px]">
+    <div className="rounded-control border border-border bg-surface px-3 py-2 text-[12px] shadow-pop">
       <div className="mb-1 font-semibold">{label}</div>
       {STACK_KEYS.filter((k) => d.stacks[k] > 0).map((k) => (
         <div key={k} className="flex items-center gap-2">

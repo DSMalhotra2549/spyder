@@ -76,7 +76,7 @@ export function LineTip({
   const v = payload?.[0]?.value;
   if (!active || v === null || v === undefined) return null;
   return (
-    <div className="rounded-chip border border-border-strong bg-surface-2 px-3 py-1.5 text-[12px] tabular">
+    <div className="rounded-control border border-border bg-surface px-3 py-1.5 text-[12px] shadow-pop tabular">
       <span className="text-muted">Day {Number(label)}</span> · {fmt(v)}
     </div>
   );

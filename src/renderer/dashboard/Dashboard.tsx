@@ -161,9 +161,26 @@ function Footer() {
   const [w, setW] = useState<WidgetPayload | null>(null);
   const [step, setStep] = useState(30);
   useEffect(() => {
-    void window.spyder.getWidget().then(setW);
-    void window.spyder.getSettings().then((s) => setStep(s.keepWorkingStepMin));
-    return window.spyder.onWidget(setW);
+    let alive = true;
+    let pushed = false;
+    const off = window.spyder.onWidget((next) => {
+      pushed = true;
+      setW(next);
+    });
+    void window.spyder.getWidget().then((init) => {
+      if (alive && !pushed) setW(init);
+    });
+    const loadStep = () =>
+      void window.spyder.getSettings().then((s) => {
+        if (alive) setStep(s.keepWorkingStepMin);
+      });
+    loadStep();
+    window.addEventListener('spyder:settings', loadStep);
+    return () => {
+      alive = false;
+      off();
+      window.removeEventListener('spyder:settings', loadStep);
+    };
   }, []);
   if (!w) return null;
   const dot = w.running ? 'var(--color-accent)' : w.notStarted ? 'var(--color-orange)' : 'var(--color-faint)';

@@ -19,14 +19,24 @@ const toMin = (v: string) => {
 
 export function Settings() {
   const [s, setS] = useState<SettingsVM | null>(null);
+  const seq = useRef(0);
   useEffect(() => {
-    void window.spyder.getSettings().then(setS);
+    let alive = true;
+    void window.spyder.getSettings().then((v) => {
+      if (alive) setS(v);
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
   const set = async (p: Partial<S>) => {
+    const n = ++seq.current;
     const next = await window.spyder.setSettings(p);
+    if (n !== seq.current) return;
     applyTagColors(next);
     applyGlassTint(next);
     setS(next);
+    window.dispatchEvent(new Event('spyder:settings'));
   };
   if (!s) return <TopBar title="Settings" />;
   return (
@@ -548,15 +558,20 @@ function TimeRange({
 }) {
   const startRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLInputElement>(null);
+  const reset = () => {
+    if (startRef.current) startRef.current.value = r ? hhmm(r.startMin) : '';
+    if (endRef.current) endRef.current.value = r ? hhmm(r.endMin % 1440) : '';
+  };
   const commit = (which: 'start' | 'end', v: string) => {
     const m = toMin(v);
-    if (m === null) return;
+    if (m === null) return reset();
     const other = r ?? { startMin: toMin(startRef.current?.value ?? ''), endMin: toMin(endRef.current?.value ?? '') };
     const s = which === 'start' ? m : other.startMin;
     const endRaw = which === 'end' ? m : other.endMin;
     if (s === null || endRaw === null) return;
     const e = endRaw === 0 ? 1440 : endRaw;
-    if (s < e && (!r || s !== r.startMin || e !== r.endMin)) onSave(s, e);
+    if (s >= e) return reset();
+    if (!r || s !== r.startMin || e !== r.endMin) onSave(s, e);
   };
   const cls = clsx(inputCls, 'h-8 w-[132px] tabular disabled:text-faint');
   return (
@@ -570,6 +585,7 @@ function TimeRange({
         defaultValue={r ? hhmm(r.startMin) : ''}
         key={`s${r?.startMin}`}
         onBlur={(e) => commit('start', e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && commit('start', e.currentTarget.value)}
       />
       <span className="text-muted">–</span>
       <input
@@ -581,6 +597,7 @@ function TimeRange({
         defaultValue={r ? hhmm(r.endMin % 1440) : ''}
         key={`e${r?.endMin}`}
         onBlur={(e) => commit('end', e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && commit('end', e.currentTarget.value)}
       />
     </span>
   );

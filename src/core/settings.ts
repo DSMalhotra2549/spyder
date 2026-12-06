@@ -121,7 +121,13 @@ export function cleanSettings(partial: Record<string, unknown>): Partial<Setting
     } else if (key in ENUMS) {
       if (ENUMS[key]!.includes(v)) out[k] = v;
     } else if (key === 'widgetPos') {
-      if (v === null || (typeof v === 'object' && typeof (v as { x: unknown }).x === 'number' && typeof (v as { y: unknown }).y === 'number')) out[k] = v;
+      if (v === null) out[k] = null;
+      else if (typeof v === 'object' && !Array.isArray(v)) {
+        const { x, y } = v as { x: unknown; y: unknown };
+        if (typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)) {
+          out[k] = { x: Math.round(x), y: Math.round(y) };
+        }
+      }
     } else if (key === 'workColor' || key === 'gymColor' || key === 'foodColor' || key === 'nonprodColor' || key === 'wasteColor') {
       if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k] = v.toLowerCase();
     } else if (key === 'accentColor') {
@@ -145,7 +151,7 @@ export function cleanSettings(partial: Record<string, unknown>): Partial<Setting
  * in dark and darker in light; text on the accent is dark or white by the colour's lightness.
  */
 export function accentCss(color: string | null): string | null {
-  const m = color ? /^#(..)(..)(..)$/.exec(color) : null;
+  const m = color ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color) : null;
   if (!m) return null;
   const [r, g, b] = m.slice(1).map((h) => parseInt(h, 16) / 255);
   const ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 ? '#111114' : '#ffffff';

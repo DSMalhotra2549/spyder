@@ -1,4 +1,4 @@
-import { app, nativeTheme, Notification } from 'electron';
+import { app, nativeTheme, Notification, session } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createClock, parseLocalIso } from '../core/clock';
@@ -39,13 +39,19 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('will-navigate', (e, url) => {
     if (!isAppUrl(url)) e.preventDefault();
   });
+  wc.on('will-redirect', (e, url) => {
+    if (!isAppUrl(url)) e.preventDefault();
+  });
   wc.on('will-attach-webview', (e) => e.preventDefault());
 });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  void boot();
+  boot().catch((e) => {
+    console.error('[spyder] boot failed', e);
+    app.exit(1);
+  });
 }
 
 async function boot(): Promise<void> {
@@ -58,7 +64,14 @@ async function boot(): Promise<void> {
   const db = new Db(join(dataDir, 'spyder.db'));
   migrate(db, MIGRATIONS, clock.now());
   // e2e: SPYDER_DEFAULTS (JSON) gives a fresh data dir its own first-run settings, e.g. Track from startup off.
-  const firstRun = process.env.SPYDER_DEBUG === '1' && process.env.SPYDER_DEFAULTS ? cleanSettings(JSON.parse(process.env.SPYDER_DEFAULTS) as Record<string, unknown>) : {};
+  let firstRun: ReturnType<typeof cleanSettings> = {};
+  if (process.env.SPYDER_DEBUG === '1' && process.env.SPYDER_DEFAULTS) {
+    try {
+      firstRun = cleanSettings(JSON.parse(process.env.SPYDER_DEFAULTS) as Record<string, unknown>);
+    } catch (e) {
+      console.warn('[spyder] ignoring invalid SPYDER_DEFAULTS', e);
+    }
+  }
   seedDefaults(db, clock.now(), firstRun);
 
   const ctx: AppCtx = {
@@ -91,17 +104,19 @@ async function boot(): Promise<void> {
   });
   const host = new EngineHost(ctx);
   let tracker: Tracker | null = null;
+  let stopIdle: (() => void) | null = null;
   app.on('will-quit', () => {
-    try {
-      tracker?.stop();
-      host.stop();
-      db.close();
-    } catch {
-      // already closed
+    for (const step of [() => stopIdle?.(), () => tracker?.stop(), () => host.stop(), () => db.close()]) {
+      try {
+        step();
+      } catch {
+        // already stopped / closed
+      }
     }
   });
 
   await app.whenReady();
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   registerIpc(ctx, host, { titlePatternsChanged: () => tracker?.firefox.reload() });
   registerDebug(ctx);
   applyAutostart(ctx);
@@ -118,10 +133,11 @@ async function boot(): Promise<void> {
     toggleLoop: () => (host.state.loop ? host.dispatch({ type: 'STOP' }) : host.start(ctx.settings.blockLengthSec)),
     loopLabel: () => (host.state.loop ? 'Stop' : 'Start'),
   });
-  const idleSec = startIdle(ctx, host);
+  const idle = startIdle(ctx, host);
+  stopIdle = idle.stop;
   host.boot();
   // SPYDER_CAPTURE=0 (e2e) keeps the real foreground window out of scripted scenarios.
-  tracker = new Tracker(ctx, host, idleSec);
+  tracker = new Tracker(ctx, host, idle.idleSec);
   if (process.env.SPYDER_CAPTURE !== '0') tracker.start();
   const t = tracker;
   addDebugState('tracker', () => t.debugState());

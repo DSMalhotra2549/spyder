@@ -66,7 +66,7 @@ export function inWork(now: number, win: WorkWindow | null): boolean {
 
 /** Share of today's work hours elapsed, 0–100 (P11). 0 on a day off. */
 export function workdayPct(now: number, win: WorkWindow | null): number {
-  if (!win) return 0;
+  if (!win || win.endMs <= win.startMs) return 0;
   const pct = ((now - win.startMs) / (win.endMs - win.startMs)) * 100;
   return Math.min(100, Math.max(0, pct));
 }

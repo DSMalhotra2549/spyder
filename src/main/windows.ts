@@ -81,7 +81,7 @@ export function createWidget(ctx: AppCtx): BrowserWindow {
   win.on('move', () => {
     clearTimeout(t);
     t = setTimeout(() => {
-      if (win.isDestroyed()) return;
+      if (win.isDestroyed() || ctx.quitting) return;
       const [x, y] = win.getPosition();
       ctx.settings.widgetPos = { x, y };
       saveSettings(ctx.db, { widgetPos: ctx.settings.widgetPos });
@@ -89,6 +89,7 @@ export function createWidget(ctx: AppCtx): BrowserWindow {
   });
   win.once('ready-to-show', () => win.showInactive());
   win.on('close', (e) => {
+    clearTimeout(t);
     if (!ctx.quitting) {
       e.preventDefault();
       win.hide();
@@ -161,7 +162,7 @@ function takeForeground(win: BrowserWindow): void {
   const exe = helperPath();
   if (process.platform !== 'win32' || !existsSync(exe)) return;
   const hwnd = win.getNativeWindowHandle().readBigUInt64LE().toString();
-  spawn(exe, ['focus', hwnd], { windowsHide: true }).on('error', (e) => console.warn('[spyder] focus helper', e.message));
+  spawn(exe, ['focus', hwnd], { windowsHide: true, stdio: 'ignore' }).on('error', (e) => console.warn('[spyder] focus helper', e.message));
 }
 
 export function hidePrompt(ctx: AppCtx): void {
@@ -171,7 +172,7 @@ export function hidePrompt(ctx: AppCtx): void {
 
 export function resizePrompt(ctx: AppCtx, height: number): void {
   const p = ctx.prompt;
-  if (!p || p.isDestroyed()) return;
+  if (!p || p.isDestroyed() || !Number.isFinite(height)) return;
   const h = Math.max(80, Math.min(720, Math.ceil(height)));
   const b = p.getBounds();
   if (b.height === h) return;
@@ -253,7 +254,7 @@ function sendToBack(win: BrowserWindow): void {
   const exe = helperPath();
   if (process.platform !== 'win32' || !existsSync(exe)) return;
   const hwnd = win.getNativeWindowHandle().readBigUInt64LE().toString();
-  spawn(exe, ['back', hwnd], { windowsHide: true }).on('error', (e) => console.warn('[spyder] back helper', e.message));
+  spawn(exe, ['back', hwnd], { windowsHide: true, stdio: 'ignore' }).on('error', (e) => console.warn('[spyder] back helper', e.message));
 }
 
 /** The hotkey hides the bar when it's on top, and brings it back on top when it's hidden or behind (P83). */

@@ -370,4 +370,29 @@ describe('time asleep or off becomes break blocks (P95)', () => {
     r.send({ type: 'BOOT', heartbeat: { tsMs: T(10, 30), state: structuredClone(s.state) } }, T(12));
     expect(gaps(r, r.fx)).toEqual([]);
   });
+
+  it('sleep after manual Stop does not fill a gap even with Track from startup on', () => {
+    const s = on(T(10, 7));
+    s.send({ type: 'STOP' }, T(10, 15));
+    s.send({ type: 'AWAY_BEGIN', atMs: T(10, 30), reason: 'suspend' }, T(10, 30));
+    s.send({ type: 'AWAY_END' }, T(12));
+    expect(gaps(s)).toEqual([]);
+    expect(s.state.loop!.block.startedMs).toBe(T(12));
+  });
+
+  it('rebooting while asleep still fills the gap or sleep record', () => {
+    const s = on(T(10, 7));
+    s.send({ type: 'AWAY_BEGIN', atMs: T(10, 30), reason: 'suspend' }, T(10, 30));
+    const saved: EngineState = structuredClone(s.state);
+    const r = new Sim();
+    r.settings.trackFromStartup = true;
+    r.send({ type: 'BOOT', heartbeat: { tsMs: T(10, 30), state: saved } }, T(12));
+    expect(gaps(r, r.fx)).toEqual([{ startMs: T(10, 30), endMs: T(12), name: GAP_ANSWER }]);
+  });
+
+  it('Stop rolls completed blocks before closing', () => {
+    const s = started(T(10, 0), 15 * MIN);
+    s.send({ type: 'STOP' }, T(10, 20));
+    expect(s.db('updateSession').map((x) => x.endedMs)).toEqual([T(10, 15), T(10, 20)]);
+  });
 });
