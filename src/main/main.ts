@@ -33,7 +33,11 @@ mkdirSync(dataDir, { recursive: true });
 // Keep Chromium profile + single-instance lock inside the data dir so test instances are isolated.
 app.setPath('userData', join(dataDir, 'electron'));
 
-// Every window shows only Spyder's own page: no pop-ups, no navigating away, no web views.
+const ZOOM_KEYS = new Set(['-', '_', '=', '+', '0']);
+const ZOOM_CODES = new Set(['Minus', 'Equal', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0']);
+
+// Every window shows only Spyder's own page: no pop-ups, no navigating away, no web views, and fixed 100% zoom
+// (Chromium shares per-origin zoom across all file:// windows, so zooming one shrinks the bar and dashboard together).
 app.on('web-contents-created', (_e, wc) => {
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('will-navigate', (e, url) => {
@@ -43,6 +47,23 @@ app.on('web-contents-created', (_e, wc) => {
     if (!isAppUrl(url)) e.preventDefault();
   });
   wc.on('will-attach-webview', (e) => e.preventDefault());
+  const lockZoom = () => {
+    wc.setZoomLevel(0);
+    void wc.setVisualZoomLevelLimits(1, 1);
+  };
+  wc.on('dom-ready', lockZoom);
+  wc.on('did-finish-load', lockZoom);
+  wc.on('zoom-changed', () => wc.setZoomLevel(0));
+  wc.on('before-input-event', (e, input) => {
+    if (
+      input.type === 'keyDown' &&
+      (input.control || input.meta) &&
+      !input.alt &&
+      (ZOOM_KEYS.has(input.key) || ZOOM_CODES.has(input.code))
+    ) {
+      e.preventDefault();
+    }
+  });
 });
 
 if (!app.requestSingleInstanceLock()) {

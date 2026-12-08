@@ -52,6 +52,34 @@ test('showInFolder only reveals a workbook this run exported', async () => {
   ).rejects.toThrow(/Only an exported workbook/);
 });
 
+test('every window stays at 100% zoom and ignores zoom shortcuts', async () => {
+  const zooms = () =>
+    s.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().map((w) => ({
+        level: w.webContents.getZoomLevel(),
+        factor: w.webContents.getZoomFactor(),
+      })),
+    );
+  for (const z of await zooms()) expect(z).toEqual({ level: 0, factor: 1 });
+
+  await s.dashboard.keyboard.press('Control+-');
+  await s.dashboard.keyboard.press('Control+-');
+  await s.dashboard.keyboard.press('Control+=');
+  await s.dashboard.waitForTimeout(200);
+  for (const z of await zooms()) expect(z).toEqual({ level: 0, factor: 1 });
+
+  // Simulated persisted per-origin zoom resets to 100% on load.
+  await s.app.evaluate(({ BrowserWindow }) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.setZoomLevel(-3);
+  });
+  await s.dashboard.reload();
+  await expect.poll(zooms).toEqual([
+    { level: 0, factor: 1 },
+    { level: 0, factor: 1 },
+    { level: 0, factor: 1 },
+  ]);
+});
+
 test('IPC from a page that is not Spyder is refused', async () => {
   test.skip(!!INSTALLED_EXE, 'needs the preload from out/');
   const res = await s.app.evaluate(

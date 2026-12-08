@@ -7,6 +7,17 @@ changed default, a migration, a new setting or a test-helper change. The full re
 
 Add an entry in the same commit as the change (see AGENTS.md → Commits).
 
+## 2026-12-08: Lock window zoom to 100%
+
+**What**
+- Every Spyder window (the bar, prompt and dashboard) stays at 100% zoom: accidental `Ctrl+-`, `Ctrl+=`, `Ctrl+0`, wheel or pinch zoom is ignored, and any previously persisted zoom resets to 100% on load.
+
+**Why**
+Chromium shares per-origin page zoom across all `file://` windows, so zooming one window shrunk both the bar and the dashboard together and persisted across restarts.
+
+**If you pull this**
+nothing special
+
 ## 2026-12-06: Codebase audit — bug fixes, performance, hardening, and UI polish
 
 **What**
