@@ -52,7 +52,10 @@ test('showInFolder only reveals a workbook this run exported', async () => {
   ).rejects.toThrow(/Only an exported workbook/);
 });
 
-test('every window stays at 100% zoom and ignores zoom shortcuts', async () => {
+test('every window stays at 100% zoom, has no default menu, and recovers drifted bounds on display resync', async () => {
+  const hasMenu = await s.app.evaluate(({ Menu }) => Menu.getApplicationMenu() !== null);
+  expect(hasMenu).toBe(false);
+
   const zooms = () =>
     s.app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().map((w) => ({
@@ -78,6 +81,28 @@ test('every window stays at 100% zoom and ignores zoom shortcuts', async () => {
     { level: 0, factor: 1 },
     { level: 0, factor: 1 },
   ]);
+
+  // Simulated Windows Modern Standby / DPI drift: shrunk widget bounds + drifted zoom recover on resync.
+  await s.app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().includes('#/widget'));
+    if (!w) throw new Error('widget not found');
+    w.setResizable(true);
+    w.setBounds({ x: 100, y: 100, width: 352, height: 33 });
+    w.setResizable(false);
+    w.webContents.setZoomLevel(-2);
+  });
+  await s.debug.resyncDisplay();
+  await expect.poll(zooms).toEqual([
+    { level: 0, factor: 1 },
+    { level: 0, factor: 1 },
+    { level: 0, factor: 1 },
+  ]);
+  const wBounds = await s.app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().includes('#/widget'));
+    return w?.getBounds();
+  });
+  expect(Math.abs((wBounds?.width ?? 0) - 528)).toBeLessThanOrEqual(2);
+  expect(Math.abs((wBounds?.height ?? 0) - 50)).toBeLessThanOrEqual(2);
 });
 
 test('IPC from a page that is not Spyder is refused', async () => {

@@ -1,4 +1,4 @@
-import { app, nativeTheme, Notification, session } from 'electron';
+import { app, Menu, nativeTheme, Notification, session } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createClock, parseLocalIso } from '../core/clock';
@@ -20,7 +20,7 @@ import { isAppUrl } from './paths';
 import { loadSettings } from './settings';
 import { applyTheme } from './theme';
 import { createTray } from './tray';
-import { createDashboard, createPrompt, createWidget, QUIET, showWidget } from './windows';
+import { createDashboard, createPrompt, createWidget, QUIET, resyncAllWindows, showWidget, watchDisplayScale } from './windows';
 
 // Must happen before whenReady (plan §3).
 app.setName('Spyder');
@@ -126,8 +126,9 @@ async function boot(): Promise<void> {
   const host = new EngineHost(ctx);
   let tracker: Tracker | null = null;
   let stopIdle: (() => void) | null = null;
+  let stopDisplayWatch: (() => void) | null = null;
   app.on('will-quit', () => {
-    for (const step of [() => stopIdle?.(), () => tracker?.stop(), () => host.stop(), () => db.close()]) {
+    for (const step of [() => stopDisplayWatch?.(), () => stopIdle?.(), () => tracker?.stop(), () => host.stop(), () => db.close()]) {
       try {
         step();
       } catch {
@@ -137,6 +138,8 @@ async function boot(): Promise<void> {
   });
 
   await app.whenReady();
+  // Remove Electron's default menu (which includes View → Zoom In/Out/Actual Size accelerators).
+  Menu.setApplicationMenu(null);
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   registerIpc(ctx, host, { titlePatternsChanged: () => tracker?.firefox.reload() });
   registerDebug(ctx);
@@ -150,6 +153,8 @@ async function boot(): Promise<void> {
   ctx.widget = createWidget(ctx);
   ctx.dashboard = createDashboard(ctx);
   ctx.prompt = createPrompt(ctx);
+  stopDisplayWatch = watchDisplayScale(ctx);
+  addDebugHook('resyncDisplay', () => resyncAllWindows(ctx));
   ctx.tray = createTray(ctx, {
     toggleLoop: () => (host.state.loop ? host.dispatch({ type: 'STOP' }) : host.start(ctx.settings.blockLengthSec)),
     loopLabel: () => (host.state.loop ? 'Stop' : 'Start'),

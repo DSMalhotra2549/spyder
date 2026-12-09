@@ -87,6 +87,7 @@ export interface DebugApi {
   triggerHotkey(): Promise<void>;
   /** P102: as if capture had seen `exe` running from `path`. */
   rememberAppPath(exe: string, path: string): Promise<void>;
+  resyncDisplay(): Promise<void>;
 }
 
 export interface SpyderApi {

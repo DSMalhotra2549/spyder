@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow, powerMonitor, screen } from 'electron';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -88,6 +88,7 @@ export function createWidget(ctx: AppCtx): BrowserWindow {
     }, 500);
   });
   win.once('ready-to-show', () => win.showInactive());
+  win.on('show', () => void resyncWindow(ctx, win, 'widget'));
   win.on('close', (e) => {
     clearTimeout(t);
     if (!ctx.quitting) {
@@ -119,6 +120,7 @@ export function createPrompt(ctx: AppCtx): BrowserWindow {
     webPreferences: webPreferences(),
   });
   win.setAlwaysOnTop(true, 'floating');
+  win.on('show', () => void resyncWindow(ctx, win, 'prompt'));
   // Prompts never auto-dismiss (P22): closing only hides, and the engine shows it again if needed.
   win.on('close', (e) => {
     if (!ctx.quitting) e.preventDefault();
@@ -200,6 +202,7 @@ export function createDashboard(ctx: AppCtx, route = 'today'): BrowserWindow {
     autoHideMenuBar: true,
     webPreferences: webPreferences(),
   });
+  win.on('show', () => void resyncWindow(ctx, win, 'dashboard'));
   win.on('close', (e) => {
     if (!ctx.quitting) {
       e.preventDefault();
@@ -276,4 +279,98 @@ export function openDashboard(ctx: AppCtx, route?: string): void {
   if (QUIET) return d.showInactive();
   d.show();
   d.focus();
+}
+
+type WinRole = 'widget' | 'prompt' | 'dashboard';
+
+/** Briefly unlock `resizable: false` so Windows honors `SetWindowPos` after a DPI transition. */
+function setFixedBounds(win: BrowserWindow, bounds: { x: number; y: number; width: number; height: number }): void {
+  const wasResizable = win.isResizable();
+  if (!wasResizable) win.setResizable(true);
+  win.setBounds(bounds);
+  if (!wasResizable) win.setResizable(false);
+}
+
+/**
+ * Windows Modern Standby / display transitions can leave Chromium windows stuck at 100% DPI (1.0x) on a 150%
+ * display or shrink fixed-size (`resizable: false`) windows. Re-lock zoom, restore drifted fixed bounds, and
+ * nudge/reload any renderer whose `devicePixelRatio` is out of sync with its display's `scaleFactor`.
+ */
+export async function resyncWindow(ctx: AppCtx, win: BrowserWindow | null, role: WinRole): Promise<void> {
+  if (!win || win.isDestroyed() || ctx.quitting) return;
+  const wc = win.webContents;
+  wc.setZoomLevel(0);
+  void wc.setVisualZoomLevelLimits(1, 1);
+
+  const b = win.getBounds();
+  if (role === 'widget') {
+    const drifted = Math.abs(b.width - WIDGET_SIZE.width) > 2 || Math.abs(b.height - WIDGET_SIZE.height) > 2;
+    const pos = widgetPosition({ x: b.x, y: b.y }, WIDGET_SIZE);
+    if (drifted || pos.x !== b.x || pos.y !== b.y) setFixedBounds(win, { ...pos, ...WIDGET_SIZE });
+  } else if (role === 'prompt') {
+    if (Math.abs(b.width - PROMPT_WIDTH) > 2) {
+      const h = Math.max(80, Math.min(720, b.height));
+      const pos = win.isVisible() ? promptPosition(ctx, h) : { x: b.x, y: b.y };
+      setFixedBounds(win, { ...pos, width: PROMPT_WIDTH, height: h });
+    }
+  }
+
+  if (wc.isLoading()) return;
+  const expected = screen.getDisplayMatching(win.getBounds()).scaleFactor;
+  const readDpr = () =>
+    wc
+      .executeJavaScript('window.devicePixelRatio')
+      .then((v) => (typeof v === 'number' && Number.isFinite(v) ? v : expected))
+      .catch(() => expected);
+  const actual = await readDpr();
+  if (win.isDestroyed() || Math.abs(actual - expected) <= 0.05) return;
+
+  // Nudge bounds by 1 px and back so Chromium's HWNDMessageHandler re-queries the monitor's DPI.
+  const cur = win.getBounds();
+  const wasResizable = win.isResizable();
+  if (!wasResizable) win.setResizable(true);
+  win.setBounds({ ...cur, width: cur.width + 1 });
+  win.setBounds(cur);
+  if (!wasResizable) win.setResizable(false);
+  wc.setZoomFactor(1);
+
+  await new Promise((r) => setTimeout(r, 150));
+  if (win.isDestroyed() || ctx.quitting) return;
+  const after = await readDpr();
+  if (Math.abs(after - expected) > 0.05 && !wc.isLoading()) wc.reload();
+}
+
+export async function resyncAllWindows(ctx: AppCtx): Promise<void> {
+  await Promise.all([
+    resyncWindow(ctx, ctx.widget, 'widget'),
+    resyncWindow(ctx, ctx.prompt, 'prompt'),
+    resyncWindow(ctx, ctx.dashboard, 'dashboard'),
+  ]);
+}
+
+/** Resync window bounds and DPI scale after Modern Standby resume, unlock, or display changes. */
+export function watchDisplayScale(ctx: AppCtx): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  const schedule = (delayMs = 300) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void resyncAllWindows(ctx), delayMs);
+  };
+  const onMetrics = (_e: Electron.Event, _d: Electron.Display, changed: string[]) => {
+    if (changed.includes('scaleFactor') || changed.includes('bounds') || changed.includes('workArea')) schedule(300);
+  };
+  const onDisplay = () => schedule(300);
+  const onPower = () => schedule(500);
+  screen.on('display-metrics-changed', onMetrics);
+  screen.on('display-added', onDisplay);
+  screen.on('display-removed', onDisplay);
+  powerMonitor.on('resume', onPower);
+  powerMonitor.on('unlock-screen', onPower);
+  return () => {
+    clearTimeout(timer);
+    screen.off('display-metrics-changed', onMetrics);
+    screen.off('display-added', onDisplay);
+    screen.off('display-removed', onDisplay);
+    powerMonitor.off('resume', onPower);
+    powerMonitor.off('unlock-screen', onPower);
+  };
 }

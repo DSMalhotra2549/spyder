@@ -7,6 +7,18 @@ changed default, a migration, a new setting or a test-helper change. The full re
 
 Add an entry in the same commit as the change (see AGENTS.md → Commits).
 
+## 2026-12-09: Resync window DPI scale after sleep and remove default menu
+
+**What**
+- The bar, prompt and dashboard resync their bounds and DPI scaling after Windows Modern Standby wake, unlock, display changes, and on show — recovering if a window's renderer gets stuck at 100% DPI on a scaled display or if fixed-size bounds drift.
+- Removed Electron's default application menu so its hidden `View → Zoom In / Zoom Out / Actual Size` accelerators can no longer fire.
+
+**Why**
+On a 150% DPI Windows display, waking from Modern Standby could leave both the bar and dashboard stuck at 1.0x (67% size) even with Chromium page zoom locked at 100%, and the default Electron menu still exposed built-in zoom accelerators.
+
+**If you pull this**
+- New debug hook `window.spyder.debug.resyncDisplay()` (e2e/debug only).
+
 ## 2026-12-08: Lock window zoom to 100%
 
 **What**
