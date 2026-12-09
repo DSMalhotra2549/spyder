@@ -7,6 +7,18 @@ changed default, a migration, a new setting or a test-helper change. The full re
 
 Add an entry in the same commit as the change (see AGENTS.md → Commits).
 
+## 2026-12-09: Harden DPI resync and detach pre-push local install
+
+**What**
+- `resyncWindow` now prevents concurrent overlapping resyncs per window, skips the 1 px bounds nudge when the dashboard is maximized, and adds a 2 s follow-up check after Modern Standby resume/unlock.
+- `.githooks/pre-push` spawns the local-install waiter via WMI (`Win32_Process.Create`) and `scripts/install-local.ps1` restarts Spyder via `explorer.exe`, so both survive when `git push` or the installer runs inside a Windows Job Object.
+
+**Why**
+Concurrent wake/show events could overlap resyncs or unmaximize the dashboard, and pushing from an agent/runner killed the `nohup &` hook and restarted Spyder as soon as the shell exited.
+
+**If you pull this**
+nothing special
+
 ## 2026-12-09: Resync window DPI scale after sleep and remove default menu
 
 **What**

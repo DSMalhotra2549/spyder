@@ -39,7 +39,8 @@ try {
     if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
 
     $exe = Join-Path $env:LOCALAPPDATA 'Programs\spyder\Spyder.exe'
-    Start-Process -FilePath $exe
+    # Launch via explorer.exe so Spyder runs in the desktop shell outside any caller Windows Job Object.
+    Start-Process -FilePath 'explorer.exe' -ArgumentList $exe
     Write-Log "installed $commit and restarted Spyder"
   } while (Test-Path $pending)
 } catch {

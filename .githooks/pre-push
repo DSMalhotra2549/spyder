@@ -17,12 +17,12 @@ case "$sha" in "" | *[!0]*) ;; *) exit 0 ;; esac # nothing pushed to main, or ma
 # The wait below needs the tracking ref to move to $sha; if it's there already, it can't tell.
 [ "$(git rev-parse --verify -q "refs/remotes/$remote/main")" = "$sha" ] && exit 0
 
-nohup sh -c '
-  i=0
-  while [ "$(git rev-parse --verify -q "refs/remotes/$1/main")" != "$2" ]; do
-    i=$((i + 1)); [ $i -gt 120 ] && exit 0
-    sleep 1
-  done
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File scripts/install-local.ps1
-' sh "$remote" "$sha" </dev/null >/dev/null 2>&1 &
+# Spawn via WMI Win32_Process so the waiter/installer runs outside any caller Windows Job Object
+# (nohup & gets killed when non-interactive shells or agent runners exit after git push).
+repo="$(git rev-parse --show-toplevel)"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
+  \$waiter = \"Set-Location '$repo'; for (\$i=0; \$i -lt 120; \$i++) { if ((git rev-parse --verify -q 'refs/remotes/$remote/main') -eq '$sha') { & '$repo/scripts/install-local.ps1'; break }; Start-Sleep -Seconds 1 }\"
+  \$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(\$waiter))
+  Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = \"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand \$enc\" } | Out-Null
+" </dev/null >/dev/null 2>&1 || true
 exit 0
