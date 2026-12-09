@@ -19,10 +19,9 @@ case "$sha" in "" | *[!0]*) ;; *) exit 0 ;; esac # nothing pushed to main, or ma
 
 # Spawn via WMI Win32_Process so the waiter/installer runs outside any caller Windows Job Object
 # (nohup & gets killed when non-interactive shells or agent runners exit after git push).
-repo="$(git rev-parse --show-toplevel)"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
-  \$waiter = \"Set-Location '$repo'; for (\$i=0; \$i -lt 120; \$i++) { if ((git rev-parse --verify -q 'refs/remotes/$remote/main') -eq '$sha') { & '$repo/scripts/install-local.ps1'; break }; Start-Sleep -Seconds 1 }\"
-  \$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(\$waiter))
-  Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = \"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand \$enc\" } | Out-Null
-" </dev/null >/dev/null 2>&1 || true
+script="$(git rev-parse --show-toplevel)/scripts/install-local.ps1"
+if command -v cygpath >/dev/null 2>&1; then script="$(cygpath -w "$script")"; fi
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \
+  "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"$script\" -WaitRemote $remote -WaitSha $sha' } | Out-Null" \
+  </dev/null >/dev/null 2>&1 || true
 exit 0

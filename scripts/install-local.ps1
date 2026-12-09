@@ -1,9 +1,19 @@
 ﻿# Builds the installer from the current checkout and installs it over the local Spyder, then
 # restarts it. Run by .githooks/pre-push after every successful push of main; also safe to run by hand
 # (`npm run install:local`). Log: release/install-local.log.
+param([string]$WaitRemote, [string]$WaitSha)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+
+if ($WaitRemote -and $WaitSha) {
+  $matched = $false
+  for ($i = 0; $i -lt 120; $i++) {
+    if ((git rev-parse --verify -q "refs/remotes/$WaitRemote/main" 2>$null) -eq $WaitSha) { $matched = $true; break }
+    Start-Sleep -Seconds 1
+  }
+  if (-not $matched) { exit 0 }
+}
 New-Item -ItemType Directory -Force release | Out-Null
 $log = Join-Path $root 'release/install-local.log'
 $lock = Join-Path $root 'release/install-local.lock'
